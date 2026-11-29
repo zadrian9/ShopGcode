@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+/* High-Contrast Daylight Shop Theme (for tablets under bright shop lights) */
+.shop-light {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+.shop-light header,
+.shop-light section,
+.shop-light aside > div,
+.shop-light .shop-card {
+  background-color: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+.shop-light input,
+.shop-light select,
+.shop-light textarea {
+  background-color: #f8fafc !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+.shop-light [class*="bg-slate-950"],
+.shop-light [class*="bg-slate-900"] {
+  background-color: #f8fafc !important;
+  color: #0f172a !important;
+}
+.shop-light [class*="bg-slate-800"] {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+.shop-light .status-pill {
+  background-color: #e2e8f0 !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+.shop-light .status-unit-badge {
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+.shop-light [class*="border-slate-800"],
+.shop-light [class*="border-slate-700"] {
+  border-color: #cbd5e1 !important;
+}
+.shop-light .text-slate-100,
+.shop-light .text-slate-200,
+.shop-light .text-slate-300 {
+  color: #0f172a !important;
+}
+.shop-light .text-slate-400,
+.shop-light .text-slate-500 {
+  color: #475569 !important;
+}
+.shop-light .text-emerald-300,
+.shop-light .text-emerald-400 {
+  color: #047857 !important;
+}
+.shop-light .text-cyan-300,
+.shop-light .text-cyan-400 {
+  color: #0369a1 !important;
+}
+.shop-light .text-amber-200,
+.shop-light .text-amber-300,
+.shop-light .text-amber-400 {
+  color: #b45309 !important;
+}
+.shop-light .text-white {
+  color: #ffffff !important;
+}
+/* Keep Backplotter canvas and its HUD dark so neon toolpaths stay crisp */
+.shop-light canvas {
+  background-color: #0f172a !important;
+}
+.shop-light .backplot-hud {
+  background-color: rgba(15, 23, 42, 0.9) !important;
+  color: #f1f5f9 !important;
+}
+
+/* Native top-layer modal dialog containment & backdrop */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.78);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
