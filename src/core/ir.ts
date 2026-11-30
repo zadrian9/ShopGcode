@@ -18,6 +18,10 @@ export interface MachineProfile {
   safeStartLine: string;
   endRetractLine: string;
   fileExtension: string;
+  maxRpm?: number;
+  maxFeed?: number;
+  turretSafeX?: number;
+  turretSafeZ?: number;
 }
 
 export interface PostOptions {
@@ -34,6 +38,18 @@ export interface PostOptions {
   includeLineNumbers: boolean;
   optionalStopBeforeTool: boolean;
   subprogramStartsAtDatum: boolean;
+  maxZPlane?: number;
+  globalSafeZ?: number;
+  drillRetractMode?: 'G98' | 'G99';
+  toolLibrary?: Array<{
+    toolNumber: number;
+    name: string;
+    category: string;
+    fluteLength?: number;
+    diameter?: number;
+    maxReach?: number;
+    minBoreDia?: number;
+  }>;
 }
 
 export type IRCommand =
@@ -104,6 +120,8 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     safeStartLine: 'G17 G40 G49 G80 G90',
     endRetractLine: 'G91 G28 Z0.\nG28 Y0.\nG90',
     fileExtension: '.nc',
+    maxRpm: 10000,
+    maxFeed: 400,
   },
   haas: {
     id: 'haas-default',
@@ -119,6 +137,8 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     safeStartLine: 'G17 G40 G49 G80 G90',
     endRetractLine: 'G53 G00 Z0.\nG53 G00 Y0.',
     fileExtension: '.nc',
+    maxRpm: 8100,
+    maxFeed: 500,
   },
   'haas-classic': {
     id: 'haas-classic-default',
@@ -134,6 +154,8 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     safeStartLine: 'G00 G17 G40 G49 G80 G90',
     endRetractLine: 'G91 G28 Z0.\nG28 Y0.\nG90',
     fileExtension: '.nc',
+    maxRpm: 7500,
+    maxFeed: 300,
   },
   linuxcnc: {
     id: 'linuxcnc-default',
@@ -149,6 +171,8 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     safeStartLine: 'G17 G40 G49 G80 G90 G64 P0.001',
     endRetractLine: 'G53 G00 Z0.',
     fileExtension: '.ngc',
+    maxRpm: 5000,
+    maxFeed: 200,
   },
   grbl: {
     id: 'grbl-default',
@@ -164,5 +188,7 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     safeStartLine: 'G17 G90 G94',
     endRetractLine: 'G53 G0 Z0.',
     fileExtension: '.nc',
+    maxRpm: 24000,
+    maxFeed: 3000,
   },
 };

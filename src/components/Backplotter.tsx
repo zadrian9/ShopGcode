@@ -36,6 +36,8 @@ interface BackplotterProps {
   isLathe?: boolean;
   operation?: ToolpathOperation | null;
   lathePlot?: LathePlotData | null;
+  maxZPlane?: number;
+  chuckSafeZ?: number;
   onActiveLineChange?: (lineIndex: number | null) => void;
   jumpToLine?: { line: number; nonce: number } | null;
   expanded?: boolean;
@@ -47,6 +49,8 @@ export const Backplotter: React.FC<BackplotterProps> = ({
   isLathe = false,
   operation,
   lathePlot,
+  maxZPlane,
+  chuckSafeZ,
   onActiveLineChange,
   jumpToLine,
   expanded = false,
@@ -248,6 +252,22 @@ export const Backplotter: React.FC<BackplotterProps> = ({
         }
         ctx.stroke(); ctx.setLineDash([]);
       }
+
+      if (chuckSafeZ !== undefined && Number.isFinite(chuckSafeZ)) {
+        const pChuck = toScr(chuckSafeZ, 0);
+        ctx.save();
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pChuck.sx, 0);
+        ctx.lineTo(pChuck.sx, h);
+        ctx.stroke();
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(`CHUCK Z${chuckSafeZ}`, pChuck.sx + 4, 34);
+        ctx.restore();
+      }
     } else {
       if (millView === 'iso') {
         const axLen = Math.max(0.4, Math.min(spanPx, spanPy) * 0.25);
@@ -266,6 +286,22 @@ export const Backplotter: React.FC<BackplotterProps> = ({
         ctx.moveTo(0, origin.sy); ctx.lineTo(w, origin.sy);
         ctx.moveTo(origin.sx, 0); ctx.lineTo(origin.sx, h);
         ctx.stroke();
+      }
+
+      if (millView === 'xz' && maxZPlane !== undefined && Number.isFinite(maxZPlane)) {
+        const pMaxZ = toScr(0, 0, maxZPlane);
+        ctx.save();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, pMaxZ.sy);
+        ctx.lineTo(w, pMaxZ.sy);
+        ctx.stroke();
+        ctx.fillStyle = '#fcd34d';
+        ctx.font = 'bold 10px monospace';
+        ctx.fillText(`MAX Z ${maxZPlane}`, 10, Math.max(32, pMaxZ.sy - 4));
+        ctx.restore();
       }
 
       if (operation?.cadPreview) {
@@ -356,7 +392,7 @@ export const Backplotter: React.FC<BackplotterProps> = ({
       10,
       18
     );
-  }, [sim, operation, lathePlot, millView, view, canvasSize, currentState, playing, progress]);
+  }, [sim, operation, lathePlot, millView, view, canvasSize, currentState, playing, progress, maxZPlane, chuckSafeZ]);
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();

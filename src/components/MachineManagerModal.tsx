@@ -189,6 +189,74 @@ export const MachineManagerModal: React.FC<MachineManagerModalProps> = ({
                   className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono"
                 />
               </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold uppercase text-slate-400">Max Spindle RPM</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={100}
+                  placeholder="Unlimited"
+                  value={form.maxRpm ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    setForm({ ...form, maxRpm: v === '' ? undefined : Math.max(0, Number(v) || 0) });
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold uppercase text-slate-400">
+                  Max Feed ({form.defaultUnits}/min)
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step={10}
+                  placeholder="Unlimited"
+                  value={form.maxFeed ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    setForm({ ...form, maxFeed: v === '' ? undefined : Math.max(0, Number(v) || 0) });
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold uppercase text-slate-400">
+                  Lathe Safe Index X (Ø {form.defaultUnits})
+                </span>
+                <input
+                  type="number"
+                  step={0.1}
+                  placeholder="Use G28 U0."
+                  value={form.turretSafeX ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    setForm({ ...form, turretSafeX: v === '' ? undefined : Number(v) });
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold uppercase text-slate-400">
+                  Lathe Safe Index Z ({form.defaultUnits})
+                </span>
+                <input
+                  type="number"
+                  step={0.1}
+                  placeholder="Use G28 W0."
+                  value={form.turretSafeZ ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    setForm({ ...form, turretSafeZ: v === '' ? undefined : Number(v) });
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 font-mono"
+                />
+              </label>
             </div>
 
             <div className="flex flex-wrap gap-4 pt-1 text-slate-300">

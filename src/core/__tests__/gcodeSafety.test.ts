@@ -256,4 +256,121 @@ describe('CNC G-Code Safety & Post-Processor Invariants', () => {
     expect(out.gcode).toContain('O00042');
     expect(out.gcode).toContain('G91 G28 Z0.');
   });
+
+  it('13. Max Z Plane auto-clamps Safe Z / retracts with warning, and supports Global Safe Z + G99 drill retract', () => {
+    const drillOp = generateBoltCircle({
+      toolNumber: 4, toolDiameter: 0.25, centerX: 0, centerY: 0, boltCircleDiameter: 2,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G83', zTop: 0, zBottom: -0.5, rPlane: 0.1,
+      safeZ: 1.5, peckQ: 0.15, dwellP: 0, rpm: 2400, feed: 10, coolant: 'flood',
+    });
+    const out = postProcess(
+      drillOp,
+      makeOpts({ maxZPlane: 0.35, globalSafeZ: 0.8, drillRetractMode: 'G99' })
+    );
+    expect(out.bounds.maxZ).toBeLessThanOrEqual(0.35);
+    expect(out.gcode).toContain('G43 H4 Z0.35');
+    expect(out.gcode).toContain('G99 G83');
+    expect(out.warnings.some((w) => w.includes('MAX Z CLAMP'))).toBe(true);
+  });
+
+  it('14. Machine Max RPM & Max Feed clamp excessive speeds/feeds with unit conversion and warnings', () => {
+    const op = generateFacing({
+      toolNumber: 1, toolDiameter: 50, startX: 0, startY: 0, lengthX: 100, widthY: 50,
+      zTop: 1, zBottom: 0, stepDown: 1, stepOverPercent: 70, overtravel: 2,
+      mode: 'zigzag', safeZ: 25, rPlane: 2, rpm: 15000, feedXY: 20000, feedPlunge: 500, coolant: 'flood',
+    });
+    const out = postProcess(
+      op,
+      makeOpts({
+        machine: { ...DEFAULT_MACHINES.haas, maxRpm: 6000, maxFeed: 400 },
+        units: 'mm',
+      })
+    );
+    expect(out.gcode).toContain('S6000 M03');
+    expect(out.gcode).toContain('F10160.');
+    expect(out.warnings.some((w) => w.includes('RPM CLAMP'))).toBe(true);
+    expect(out.warnings.some((w) => w.includes('FEED CLAMP'))).toBe(true);
+  });
+
+  it('15. Mill tool Flute Length (LOC) check warns when cut depth exceeds fluteLength', () => {
+    const op = generateCircularPocket({
+      toolNumber: 3, toolDiameter: 0.25, centerX: 1, centerY: 1, pocketDiameter: 1.0,
+      zTop: 0, zBottom: -1.1, stepDown: 0.25, stepOverPercent: 50, finishAllowance: 0.01,
+      safeZ: 1, rPlane: 0.1, rpm: 5000, feedXY: 20, feedPlunge: 6, climb: true, coolant: 'flood',
+    });
+    const out = postProcess(
+      op,
+      makeOpts({
+        toolLibrary: [
+          { toolNumber: 3, name: '1/4" 3FL Stub Endmill', category: 'endmill', fluteLength: 0.75 },
+        ],
+      })
+    );
+    expect(out.warnings.some((w) => w.includes('TOOL LOC WARNING'))).toBe(true);
+  });
+
+  it('16. Lathe Chuck Safe Z triggers keep-out violation and Safe Turret Index replaces G28', () => {
+    const latheParams: LatheParams = {
+      opType: 'od-rough', toolNumber: 1, diameterMode: true, speedMode: 'G96', spindleSpeed: 500,
+      maxRpmClamp: 9500, feedMode: 'G98', roughFeed: 600, finishFeed: 15, stockDia: 2.0,
+      finishDia: 1.5, zStart: 0, zLength: 2.5, depthOfCut: 0.1, finishAllowX: 0.02, finishAllowZ: 0.005,
+      chamfer: 0.03, isID: false, cadScale: 1, cadFlipZ: false, cadEnabledLayers: [],
+      grooveZ: -1, grooveWidth: 0.2, toolWidth: 0.125, peckQ: 0.05, threadPitch: 0.0625,
+      threadFirstDoc: 0.01, threadSpringPasses: 2, drillDepth: 1, drillPeck: 0.2,
+      useCannedCycles: true, coolant: 'flood',
+    };
+    const out = generateLatheProgram(
+      latheParams,
+      { ...DEFAULT_MACHINES.haas, maxRpm: 4000, maxFeed: 400 },
+      'inch',
+      1000,
+      'G54',
+      null,
+      'none',
+      1001,
+      { chuckSafeZ: -2.0, turretSafeX: 8.0, turretSafeZ: 4.0 }
+    );
+    expect(out.result.gcode).toContain('G00 X8.0 Z4.0 (SAFE TURRET INDEX)');
+    expect(out.result.gcode).not.toContain('G28 U0. W0.');
+    expect(out.result.gcode).toContain('G50 S4000');
+    expect(out.result.gcode).toContain('F400.0');
+    expect(out.result.warnings.some((w) => w.includes('CHUCK KEEP-OUT VIOLATION'))).toBe(true);
+    expect(out.result.warnings.some((w) => w.includes('RPM CLAMP'))).toBe(true);
+    expect(out.result.warnings.some((w) => w.includes('FEED CLAMP'))).toBe(true);
+  });
+
+  it('17. Lathe Boring Bar checks warn on Min Bore diameter and Max Reach exceedances', () => {
+    const idParams: LatheParams = {
+      opType: 'od-rough', toolNumber: 2, diameterMode: true, speedMode: 'G96', spindleSpeed: 400,
+      maxRpmClamp: 2000, feedMode: 'G99', roughFeed: 0.008, finishFeed: 0.004, stockDia: 0.5,
+      finishDia: 1.0, zStart: 0, zLength: 3.0, depthOfCut: 0.04, finishAllowX: 0.01, finishAllowZ: 0.005,
+      chamfer: 0, isID: true, cadScale: 1, cadFlipZ: false, cadEnabledLayers: [],
+      grooveZ: -1, grooveWidth: 0.2, toolWidth: 0.125, peckQ: 0.05, threadPitch: 0.0625,
+      threadFirstDoc: 0.01, threadSpringPasses: 2, drillDepth: 1, drillPeck: 0.2,
+      useCannedCycles: true, coolant: 'flood',
+    };
+    const out = generateLatheProgram(
+      idParams,
+      DEFAULT_MACHINES.haas,
+      'inch',
+      1000,
+      'G54',
+      null,
+      'none',
+      1001,
+      {
+        toolLibrary: [
+          {
+            toolNumber: 2,
+            name: 'CCMT Boring Bar',
+            category: 'lathe-id',
+            maxReach: 2.5,
+            minBoreDia: 0.625,
+          },
+        ],
+      }
+    );
+    expect(out.result.warnings.some((w) => w.includes('TOOL REACH WARNING'))).toBe(true);
+    expect(out.result.warnings.some((w) => w.includes('MIN BORE WARNING'))).toBe(true);
+  });
 });

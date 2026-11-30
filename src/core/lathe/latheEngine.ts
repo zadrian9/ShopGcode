@@ -45,6 +45,19 @@ export interface LatheStackItem {
   cadDoc?: CadDocument | null;
 }
 
+export interface LatheSafetyOptions {
+  chuckSafeZ?: number;
+  turretSafeX?: number;
+  turretSafeZ?: number;
+  toolLibrary?: Array<{
+    toolNumber: number;
+    name: string;
+    category: string;
+    maxReach?: number;
+    minBoreDia?: number;
+  }>;
+}
+
 export interface LathePlotData {
   stockDia: number;
   stockLen: number;
@@ -184,7 +197,8 @@ export function generateLatheProgram(
   workOffset: string,
   cadDoc?: CadDocument | null,
   subprogramMode: SubprogramMode = 'none',
-  subprogramNumber = 1001
+  subprogramNumber = 1001,
+  safety?: LatheSafetyOptions
 ): { result: PostResult; plot: LathePlotData } {
   return postProcessLatheJob(
     [{ id: 'single', label: `LATHE ${p.opType.toUpperCase()}`, params: p, cadDoc }],
@@ -193,7 +207,8 @@ export function generateLatheProgram(
     programNumber,
     workOffset,
     subprogramMode,
-    subprogramNumber
+    subprogramNumber,
+    safety
   );
 }
 
@@ -204,7 +219,8 @@ export function postProcessLatheJob(
   programNumber: number,
   workOffset: string,
   subprogramMode: SubprogramMode = 'none',
-  subprogramNumber = 1001
+  subprogramNumber = 1001,
+  safety?: LatheSafetyOptions
 ): { result: PostResult; plot: LathePlotData } {
   if (items.length === 0) throw new Error('Add at least one lathe operation.');
 
@@ -219,6 +235,59 @@ export function postProcessLatheJob(
   const padDigits = machine.programNumberDigits ?? (isHaas ? 5 : 4);
   const useSub = subprogramMode !== 'none';
   const clr = units === 'inch' ? 0.1 : 2.5;
+  const warnings: string[] = [];
+  const pushWarning = (msg: string) => {
+    if (!warnings.includes(msg)) warnings.push(msg);
+  };
+
+  const toActiveUnits = (val: number) =>
+    machine.defaultUnits === units ? val : machine.defaultUnits === 'inch' ? val * 25.4 : val / 25.4;
+
+  const maxRpmLimit =
+    machine.maxRpm !== undefined && machine.maxRpm > 0 ? Math.round(machine.maxRpm) : undefined;
+  const clampRpm = (rpm: number): number => {
+    const rounded = Math.round(rpm);
+    if (maxRpmLimit !== undefined && rounded > maxRpmLimit) {
+      pushWarning(
+        `RPM CLAMP: Requested S${rounded} clamped to ${machine.name} max S${maxRpmLimit}.`
+      );
+      return maxRpmLimit;
+    }
+    return rounded;
+  };
+
+  const maxFeedPerMin =
+    machine.maxFeed !== undefined && machine.maxFeed > 0
+      ? Number(toActiveUnits(machine.maxFeed).toFixed(prec))
+      : undefined;
+  const clampFeed = (feed: number, feedMode: 'G98' | 'G99'): number => {
+    if (feedMode === 'G98' && maxFeedPerMin !== undefined && feed > maxFeedPerMin + 1e-6) {
+      pushWarning(
+        `FEED CLAMP: Requested F${fmt(feed)} clamped to ${machine.name} max F${fmt(maxFeedPerMin)} ${units}/min.`
+      );
+      return maxFeedPerMin;
+    }
+    return feed;
+  };
+
+  const safeIdxX =
+    safety?.turretSafeX !== undefined && Number.isFinite(safety.turretSafeX)
+      ? safety.turretSafeX
+      : machine.turretSafeX !== undefined && Number.isFinite(machine.turretSafeX)
+      ? toActiveUnits(machine.turretSafeX)
+      : undefined;
+  const safeIdxZ =
+    safety?.turretSafeZ !== undefined && Number.isFinite(safety.turretSafeZ)
+      ? safety.turretSafeZ
+      : machine.turretSafeZ !== undefined && Number.isFinite(machine.turretSafeZ)
+      ? toActiveUnits(machine.turretSafeZ)
+      : undefined;
+  const hasSafeIndex = safeIdxX !== undefined && safeIdxZ !== undefined;
+  const formatSafeRetract = (diameterMode: boolean) => {
+    if (!hasSafeIndex) return 'G28 U0. W0.';
+    const xOut = diameterMode ? safeIdxX! : safeIdxX! / 2;
+    return `G00 X${fmt(xOut)} Z${fmt(safeIdxZ!)} ${cmt('SAFE TURRET INDEX')}`;
+  };
 
   const mainLines: string[] = [];
   const allSubBlocks: string[][] = [];
@@ -284,10 +353,12 @@ export function postProcessLatheJob(
     mainLines.push(cmt(`OP ${opIdx + 1}: ${item.label}`));
 
     const tPad = String(p.toolNumber).padStart(2, '0');
+    const effRoughFeed = clampFeed(p.roughFeed, p.feedMode);
+    const effFinishFeed = clampFeed(p.finishFeed, p.feedMode);
     if (activeTool !== p.toolNumber) {
       if (activeTool !== null) {
         mainLines.push('M09');
-        mainLines.push('G28 U0. W0.');
+        mainLines.push(formatSafeRetract(p.diameterMode));
         mainLines.push('M01');
       }
       mainLines.push(`T${tPad}${tPad} ${cmt(`TOOL ${p.toolNumber}`)}`);
@@ -299,10 +370,10 @@ export function postProcessLatheJob(
     }
 
     if (p.speedMode === 'G96' && p.opType !== 'thread') {
-      mainLines.push(`G50 S${Math.round(p.maxRpmClamp)} ${cmt('MAX RPM CLAMP')}`);
+      mainLines.push(`G50 S${clampRpm(p.maxRpmClamp)} ${cmt('MAX RPM CLAMP')}`);
       mainLines.push(`G96 S${Math.round(p.spindleSpeed)} M03`);
     } else {
-      mainLines.push(`G97 S${Math.round(p.spindleSpeed)} M03`);
+      mainLines.push(`G97 S${clampRpm(p.spindleSpeed)} M03`);
     }
     if (p.coolant === 'flood') mainLines.push('M08');
 
@@ -320,12 +391,14 @@ export function postProcessLatheJob(
     }
 
     const zEnd = p.zStart - Math.abs(p.zLength);
+    let opAxialLength = Math.abs(p.zLength);
 
     if (p.opType === 'profile-cad') {
       if (!item.cadDoc) throw new Error('Import a DXF or SVG lathe profile.');
       if (p.depthOfCut <= 0) throw new Error('Depth of cut must be > 0.');
       const extracted = extractLatheProfile(item.cadDoc, p.cadScale, p.cadFlipZ, p.cadEnabledLayers);
       cadProfileOut = extracted.pts;
+      opAxialLength = extracted.length;
       maxStockLen = Math.max(maxStockLen, extracted.length);
 
       const minProfileDia = Math.min(...extracted.pts.map((pt) => pt.xRad * 2));
@@ -339,17 +412,17 @@ export function postProcessLatheJob(
       if (canCanned) {
         const uSign = p.isID ? -p.finishAllowX : p.finishAllowX;
         if (isHaas) {
-          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} D${fmt(p.depthOfCut)} F${fmt(p.roughFeed)}`);
+          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} D${fmt(p.depthOfCut)} F${fmt(effRoughFeed)}`);
         } else {
           body.push(`G71 U${fmt(p.depthOfCut)} R${fmt(clr * 0.5)}`);
-          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} F${fmt(p.roughFeed)}`);
+          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} F${fmt(effRoughFeed)}`);
         }
         extracted.pts.forEach((pt, idx) => {
           const dia = pt.xRad * 2;
           const z = pt.z + p.zStart;
           if (idx === 0) {
             body.push(`N${nStart} G00 X${fmtX(dia)}`);
-            body.push(`G01 Z${fmt(z)} F${fmt(p.finishFeed)}`);
+            body.push(`G01 Z${fmt(z)} F${fmt(effFinishFeed)}`);
           } else {
             body.push(`X${fmtX(dia)} Z${fmt(z)}`);
           }
@@ -367,7 +440,7 @@ export function postProcessLatheJob(
         if (stopZ < p.zStart) {
           if (!canCanned) {
             body.push(`G00 X${fmtX(curDia)}`);
-            body.push(`G01 Z${fmt(stopZ)} F${fmt(p.roughFeed)}`);
+            body.push(`G01 Z${fmt(stopZ)} F${fmt(effRoughFeed)}`);
             body.push(`G00 X${fmtX(startX)}`);
             body.push(`Z${fmt(p.zStart + clr)}`);
           }
@@ -384,7 +457,7 @@ export function postProcessLatheJob(
         if (idx === 0) {
           if (!canCanned) {
             body.push(`G00 X${fmtX(dia)} Z${fmt(p.zStart + clr)}`);
-            body.push(`G01 Z${fmt(z)} F${fmt(p.finishFeed)}`);
+            body.push(`G01 Z${fmt(z)} F${fmt(effFinishFeed)}`);
           }
           addSeg('rapid', dia, p.zStart + clr);
           addSeg('cut', dia, z);
@@ -407,14 +480,14 @@ export function postProcessLatheJob(
       if (canCanned) {
         const uSign = p.isID ? -p.finishAllowX : p.finishAllowX;
         if (isHaas) {
-          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} D${fmt(p.depthOfCut)} F${fmt(p.roughFeed)}`);
+          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} D${fmt(p.depthOfCut)} F${fmt(effRoughFeed)}`);
         } else {
           body.push(`G71 U${fmt(p.depthOfCut)} R${fmt(clr * 0.5)}`);
-          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} F${fmt(p.roughFeed)}`);
+          body.push(`G71 P${nStart} Q${nEnd} U${fmt(uSign)} W${fmt(p.finishAllowZ)} F${fmt(effRoughFeed)}`);
         }
         const chDia = p.isID ? p.finishDia + 2 * p.chamfer : p.finishDia - 2 * p.chamfer;
         body.push(`N${nStart} G00 X${fmtX(p.chamfer > 0 ? chDia : p.finishDia)}`);
-        body.push(`G01 Z${fmt(p.zStart)} F${fmt(p.finishFeed)}`);
+        body.push(`G01 Z${fmt(p.zStart)} F${fmt(effFinishFeed)}`);
         if (p.chamfer > 0) body.push(`X${fmtX(p.finishDia)} Z${fmt(p.zStart - p.chamfer)}`);
         body.push(`Z${fmt(zEnd)}`);
         body.push(`N${nEnd} X${fmtX(startX)}`);
@@ -428,7 +501,7 @@ export function postProcessLatheJob(
         curDia = p.isID ? Math.min(targetRoughDia, curDia + stepDia) : Math.max(targetRoughDia, curDia - stepDia);
         if (!canCanned) {
           body.push(`G00 X${fmtX(curDia)}`);
-          body.push(`G01 Z${fmt(zEnd + p.finishAllowZ)} F${fmt(p.roughFeed)}`);
+          body.push(`G01 Z${fmt(zEnd + p.finishAllowZ)} F${fmt(effRoughFeed)}`);
           body.push(`G00 X${fmtX(startX)}`);
           body.push(`Z${fmt(p.zStart + clr)}`);
         }
@@ -440,7 +513,7 @@ export function postProcessLatheJob(
       const chDia = p.isID ? p.finishDia + 2 * p.chamfer : p.finishDia - 2 * p.chamfer;
       if (!canCanned) {
         body.push(`G00 X${fmtX(p.chamfer > 0 ? chDia : p.finishDia)}`);
-        body.push(`G01 Z${fmt(p.zStart)} F${fmt(p.finishFeed)}`);
+        body.push(`G01 Z${fmt(p.zStart)} F${fmt(effFinishFeed)}`);
         if (p.chamfer > 0) body.push(`X${fmtX(p.finishDia)} Z${fmt(p.zStart - p.chamfer)}`);
         body.push(`Z${fmt(zEnd)}`);
         body.push(`X${fmtX(startX)}`);
@@ -461,7 +534,7 @@ export function postProcessLatheJob(
       while (z > zEnd + 1e-6) {
         z = Math.max(zEnd, z - p.depthOfCut);
         body.push(`G00 Z${fmt(z)}`);
-        body.push(`G01 X${fmtX(endX)} F${fmt(p.roughFeed)}`);
+        body.push(`G01 X${fmtX(endX)} F${fmt(effRoughFeed)}`);
         body.push(`G00 Z${fmt(z + clr * 0.5)}`);
         body.push(`X${fmtX(startX)}`);
         addSeg('rapid', startX, z);
@@ -472,16 +545,17 @@ export function postProcessLatheJob(
     } else if (p.opType === 'groove-part') {
       if (p.finishDia >= p.stockDia) throw new Error('Root Dia must be < Stock Dia.');
       const startX = p.stockDia + clr;
+      const grooveEndZ = p.grooveZ - Math.max(0, p.grooveWidth - p.toolWidth);
       body.push(`G00 X${fmtX(startX)} Z${fmt(p.grooveZ)}`);
       addSeg('rapid', startX, p.grooveZ);
 
       if (canCanned) {
         const scaleInt = units === 'inch' ? 10000 : 1000;
         if (isHaas) {
-          body.push(`G75 X${fmtX(p.finishDia)} Z${fmt(p.grooveZ - Math.max(0, p.grooveWidth - p.toolWidth))} I${fmt(p.peckQ)} K${fmt(p.toolWidth * 0.8)} F${fmt(p.roughFeed)}`);
+          body.push(`G75 X${fmtX(p.finishDia)} Z${fmt(grooveEndZ)} I${fmt(p.peckQ)} K${fmt(p.toolWidth * 0.8)} F${fmt(effRoughFeed)}`);
         } else {
           body.push(`G75 R${fmt(clr * 0.3)}`);
-          body.push(`G75 X${fmtX(p.finishDia)} Z${fmt(p.grooveZ - Math.max(0, p.grooveWidth - p.toolWidth))} P${Math.round(p.peckQ * scaleInt)} Q${Math.round(p.toolWidth * 0.8 * scaleInt)} F${fmt(p.roughFeed)}`);
+          body.push(`G75 X${fmtX(p.finishDia)} Z${fmt(grooveEndZ)} P${Math.round(p.peckQ * scaleInt)} Q${Math.round(p.toolWidth * 0.8 * scaleInt)} F${fmt(effRoughFeed)}`);
         }
       } else {
         const stepZ = Math.max(0.01, p.toolWidth * 0.8);
@@ -489,12 +563,12 @@ export function postProcessLatheJob(
         for (let i = 0; i < passes; i++) {
           const curG = p.grooveZ - Math.min(Math.max(0, p.grooveWidth - p.toolWidth), i * stepZ);
           body.push(`G00 Z${fmt(curG)}`);
-          body.push(`G01 X${fmtX(p.finishDia)} F${fmt(p.roughFeed)}`);
+          body.push(`G01 X${fmtX(p.finishDia)} F${fmt(effRoughFeed)}`);
           body.push(`G00 X${fmtX(startX)}`);
         }
       }
-      addSeg('cut', p.finishDia, p.grooveZ);
-      addSeg('rapid', startX, p.grooveZ);
+      addSeg('cut', p.finishDia, grooveEndZ);
+      addSeg('rapid', startX, grooveEndZ);
     } else if (p.opType === 'thread') {
       if (p.threadPitch <= 0) throw new Error('Thread pitch must be > 0.');
       const height = (p.isID ? 0.5413 : 0.6134) * p.threadPitch;
@@ -519,21 +593,56 @@ export function postProcessLatheJob(
       }
     } else if (p.opType === 'drill') {
       const zDrill = p.zStart - Math.abs(p.drillDepth);
+      opAxialLength = Math.abs(p.drillDepth);
       body.push(`G00 X0.0 Z${fmt(p.zStart + clr)}`);
       addSeg('rapid', 0, p.zStart + clr);
       if (canCanned) {
-        body.push(`G83 Z${fmt(zDrill)} R${fmt(p.zStart + clr)} Q${fmt(p.drillPeck)} F${fmt(p.roughFeed)}`);
+        body.push(`G83 Z${fmt(zDrill)} R${fmt(p.zStart + clr)} Q${fmt(p.drillPeck)} F${fmt(effRoughFeed)}`);
         body.push('G80');
       } else {
         let cur = p.zStart;
         while (cur > zDrill + 1e-6) {
           cur = Math.max(zDrill, cur - Math.max(0.01, p.drillPeck));
-          body.push(`G01 Z${fmt(cur)} F${fmt(p.roughFeed)}`);
+          body.push(`G01 Z${fmt(cur)} F${fmt(effRoughFeed)}`);
           body.push(`G00 Z${fmt(p.zStart + clr)}`);
         }
       }
       addSeg('cut', 0, zDrill);
       addSeg('rapid', 0, p.zStart + clr);
+    }
+
+    // Boring Bar Reach, Groove Reach, & Min Bore Diameter Checks
+    const matchedTool = safety?.toolLibrary?.find(
+      (t) => t.category.startsWith('lathe-') && t.toolNumber === p.toolNumber
+    );
+    if (matchedTool) {
+      if (matchedTool.maxReach && matchedTool.maxReach > 0) {
+        if (p.opType === 'groove-part') {
+          const radDepth = (p.stockDia - p.finishDia) / 2;
+          if (radDepth > matchedTool.maxReach + 1e-4) {
+            pushWarning(
+              `TOOL REACH WARNING (T${tPad} ${matchedTool.name}): Groove depth ${fmt(radDepth)} ${units} exceeds Max Reach ${fmt(matchedTool.maxReach)} ${units}.`
+            );
+          }
+        } else if (
+          (p.isID || p.opType === 'drill') &&
+          opAxialLength > matchedTool.maxReach + 1e-4
+        ) {
+          pushWarning(
+            `TOOL REACH WARNING (T${tPad} ${matchedTool.name}): Cut length ${fmt(opAxialLength)} ${units} exceeds Max Reach ${fmt(matchedTool.maxReach)} ${units}.`
+          );
+        }
+      }
+      if (
+        p.isID &&
+        matchedTool.minBoreDia &&
+        matchedTool.minBoreDia > 0 &&
+        p.stockDia < matchedTool.minBoreDia - 1e-4
+      ) {
+        pushWarning(
+          `MIN BORE WARNING (T${tPad} ${matchedTool.name}): Starter bore Ø${fmt(p.stockDia)} ${units} is smaller than Min Bore Ø${fmt(matchedTool.minBoreDia)} ${units}.`
+        );
+      }
     }
 
     if (useSub && subLines.length > 0) {
@@ -542,9 +651,25 @@ export function postProcessLatheJob(
     }
   });
 
+  if (
+    safety?.chuckSafeZ !== undefined &&
+    Number.isFinite(safety.chuckSafeZ) &&
+    Number.isFinite(bounds.minZ) &&
+    bounds.minZ < safety.chuckSafeZ - 1e-4
+  ) {
+    pushWarning(
+      `CHUCK KEEP-OUT VIOLATION: Toolpath reaches Z${fmt(bounds.minZ)} ${units}, past Chuck Safe Z limit (${fmt(safety.chuckSafeZ)} ${units}) — risk of jaw collision!`
+    );
+    mainLines.splice(
+      Math.min(4, mainLines.length),
+      0,
+      cmt(`WARNING: TOOLPATH Z${fmt(bounds.minZ)} EXCEEDS CHUCK SAFE Z ${fmt(safety.chuckSafeZ)}`)
+    );
+  }
+
   mainLines.push('');
   mainLines.push('M09');
-  mainLines.push('G28 U0. W0.');
+  mainLines.push(formatSafeRetract(firstP.diameterMode));
   mainLines.push('M05');
   mainLines.push('M30');
 
@@ -562,7 +687,7 @@ export function postProcessLatheJob(
   if (machine.usePercentWrapper) combined.push('%');
 
   return {
-    result: { gcode: combined.join('\n'), bounds, estimatedSeconds: items.length * 35, warnings: [] },
+    result: { gcode: combined.join('\n'), bounds, estimatedSeconds: items.length * 35, warnings },
     plot: { stockDia: maxStockDia, stockLen: maxStockLen, segments: segs, cadProfile: cadProfileOut, bounds },
   };
 }

@@ -191,6 +191,12 @@ export default function App() {
   const [workOffsets, setWorkOffsets] = useState<string[]>(['G54']);
   const [expandCannedCycles, setExpandCannedCycles] = useState(false);
   const [includeLineNumbers, setIncludeLineNumbers] = useState(false);
+  const [maxZPlane, setMaxZPlane] = useState('');
+  const [globalSafeZ, setGlobalSafeZ] = useState('');
+  const [drillRetractMode, setDrillRetractMode] = useState<'G98' | 'G99'>('G98');
+  const [chuckSafeZ, setChuckSafeZ] = useState('');
+  const [latheSafeIdxX, setLatheSafeIdxX] = useState('');
+  const [latheSafeIdxZ, setLatheSafeIdxZ] = useState('');
 
   // Milling Cycle States
   const [facing, setFacing] = useState<FacingParams>({
@@ -453,12 +459,52 @@ export default function App() {
     setEngrave((p) => scaleFields(p, f, ['toolDiameter', 'charHeight', 'originX', 'originY', 'centerX', 'centerY', 'arcRadius', 'zTop', 'zDepth', 'stepDown', 'rPlane', 'safeZ', 'feedXY', 'feedPlunge']));
     setCam25d((p) => scaleFields(p, f, ['toolDiameter', 'zTop', 'zBottom', 'stepDown', 'finishAllowance', 'safeZ', 'rPlane', 'feedXY', 'feedPlunge', 'leadInLength', 'tabWidth', 'tabHeight', 'drillMinDia', 'drillMaxDia', 'peckQ']));
     setLathe((p) => scaleFields(p, f, ['roughFeed', 'finishFeed', 'stockDia', 'finishDia', 'zStart', 'zLength', 'depthOfCut', 'finishAllowX', 'finishAllowZ', 'chamfer', 'grooveZ', 'grooveWidth', 'toolWidth', 'peckQ', 'threadPitch', 'threadFirstDoc', 'drillDepth', 'drillPeck']));
+    const scaleStr = (s: string) => {
+      if (s.trim() === '') return s;
+      const n = Number(s);
+      return Number.isFinite(n) ? String(Math.round(n * f * 10000) / 10000) : s;
+    };
+    setMaxZPlane(scaleStr);
+    setGlobalSafeZ(scaleStr);
+    setChuckSafeZ(scaleStr);
+    setLatheSafeIdxX(scaleStr);
+    setLatheSafeIdxZ(scaleStr);
   };
 
   const selectedMachine = useMemo(
     () => machines.find((m) => m.id === selectedMachineId) ?? DEFAULT_MACHINES.haas,
     [machines, selectedMachineId]
   );
+
+  const parsedMaxZPlane = useMemo(() => {
+    if (maxZPlane.trim() === '') return undefined;
+    const n = Number(maxZPlane);
+    return Number.isFinite(n) ? n : undefined;
+  }, [maxZPlane]);
+
+  const parsedGlobalSafeZ = useMemo(() => {
+    if (globalSafeZ.trim() === '') return undefined;
+    const n = Number(globalSafeZ);
+    return Number.isFinite(n) ? n : undefined;
+  }, [globalSafeZ]);
+
+  const parsedChuckSafeZ = useMemo(() => {
+    if (chuckSafeZ.trim() === '') return undefined;
+    const n = Number(chuckSafeZ);
+    return Number.isFinite(n) ? n : undefined;
+  }, [chuckSafeZ]);
+
+  const parsedLatheSafeIdxX = useMemo(() => {
+    if (latheSafeIdxX.trim() === '') return undefined;
+    const n = Number(latheSafeIdxX);
+    return Number.isFinite(n) ? n : undefined;
+  }, [latheSafeIdxX]);
+
+  const parsedLatheSafeIdxZ = useMemo(() => {
+    if (latheSafeIdxZ.trim() === '') return undefined;
+    const n = Number(latheSafeIdxZ);
+    return Number.isFinite(n) ? n : undefined;
+  }, [latheSafeIdxZ]);
 
   // Live Generation & Post-Processing
   const { activeOp, previewOp, lathePlot, result, error, isExternalMode } = useMemo(() => {
@@ -475,10 +521,16 @@ export default function App() {
 
     if (machineMode === 'lathe' && activeTab !== 'utils') {
       try {
+        const latheSafety = {
+          chuckSafeZ: parsedChuckSafeZ,
+          turretSafeX: parsedLatheSafeIdxX,
+          turretSafeZ: parsedLatheSafeIdxZ,
+          toolLibrary: tools,
+        };
         const out =
           latheViewMode === 'stack' && latheStack.length > 0
-            ? postProcessLatheJob(latheStack, selectedMachine, units, programNumber, primaryWcs, subprogramMode, subprogramNumber)
-            : generateLatheProgram(lathe, selectedMachine, units, programNumber, primaryWcs, latheCadDoc, subprogramMode, subprogramNumber);
+            ? postProcessLatheJob(latheStack, selectedMachine, units, programNumber, primaryWcs, subprogramMode, subprogramNumber, latheSafety)
+            : generateLatheProgram(lathe, selectedMachine, units, programNumber, primaryWcs, latheCadDoc, subprogramMode, subprogramNumber, latheSafety);
         return {
           activeOp: null, previewOp: null, lathePlot: out.plot as LathePlotData,
           result: out.result, error: null, isExternalMode: false,
@@ -527,6 +579,10 @@ export default function App() {
       programNumber, subprogramNumber, workOffset: primaryWcs, workOffsets,
       expandCannedCycles, includeLineNumbers, optionalStopBeforeTool: true,
       subprogramStartsAtDatum: true,
+      maxZPlane: parsedMaxZPlane,
+      globalSafeZ: parsedGlobalSafeZ,
+      drillRetractMode,
+      toolLibrary: tools,
     };
 
     try {
@@ -566,6 +622,8 @@ export default function App() {
     lathe, latheCadDoc, jobStack, outputViewMode, latheStack, latheViewMode,
     selectedMachine, units, coordMode, subprogramMode, programNumber,
     subprogramNumber, workOffsets, expandCannedCycles, includeLineNumbers,
+    parsedMaxZPlane, parsedGlobalSafeZ, drillRetractMode,
+    parsedChuckSafeZ, parsedLatheSafeIdxX, parsedLatheSafeIdxZ, tools,
   ]);
 
   const getCurrentParamsSnapshot = (): Record<string, unknown> => {
@@ -1159,16 +1217,96 @@ export default function App() {
             </div>
           </div>
 
-          {machineMode === 'mill' && (
-            <div className="flex flex-wrap gap-4 pt-1 text-slate-300">
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={expandCannedCycles} onChange={(e) => setExpandCannedCycles(e.target.checked)} />
-                Expand Canned Cycles
-              </label>
-              <label className="flex items-center gap-1.5">
-                <input type="checkbox" checked={includeLineNumbers} onChange={(e) => setIncludeLineNumbers(e.target.checked)} />
-                N-Line Numbers
-              </label>
+          {machineMode === 'mill' ? (
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold uppercase text-slate-400">
+                    Max Z Ceiling ({units})
+                  </span>
+                  <input
+                    type="number"
+                    step={units === 'inch' ? 0.05 : 1}
+                    placeholder="Off"
+                    value={maxZPlane}
+                    onChange={(e) => setMaxZPlane(e.target.value)}
+                    className="min-h-[36px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-amber-300 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold uppercase text-slate-400">
+                    Global Safe Z ({units})
+                  </span>
+                  <input
+                    type="number"
+                    step={units === 'inch' ? 0.05 : 1}
+                    placeholder="Per-Op"
+                    value={globalSafeZ}
+                    onChange={(e) => setGlobalSafeZ(e.target.value)}
+                    className="min-h-[36px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={expandCannedCycles} onChange={(e) => setExpandCannedCycles(e.target.checked)} />
+                    Expand Canned
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input type="checkbox" checked={includeLineNumbers} onChange={(e) => setIncludeLineNumbers(e.target.checked)} />
+                    N-Lines
+                  </label>
+                </div>
+                <select
+                  aria-label="Drill cycle retract mode"
+                  value={drillRetractMode}
+                  onChange={(e) => setDrillRetractMode(e.target.value as 'G98' | 'G99')}
+                  className="rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-[11px] text-cyan-300"
+                >
+                  <option value="G98">G98 (Initial Z)</option>
+                  <option value="G99">G99 (R-Plane)</option>
+                </select>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-3 gap-1.5">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase text-slate-400">Chuck Z Limit</span>
+                  <input
+                    type="number"
+                    step={units === 'inch' ? 0.1 : 1}
+                    placeholder="Off"
+                    value={chuckSafeZ}
+                    onChange={(e) => setChuckSafeZ(e.target.value)}
+                    className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-red-300 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase text-slate-400">Safe Idx XØ</span>
+                  <input
+                    type="number"
+                    step={units === 'inch' ? 0.1 : 1}
+                    placeholder={selectedMachine.turretSafeX !== undefined ? String(selectedMachine.turretSafeX) : 'G28'}
+                    value={latheSafeIdxX}
+                    onChange={(e) => setLatheSafeIdxX(e.target.value)}
+                    className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase text-slate-400">Safe Idx Z</span>
+                  <input
+                    type="number"
+                    step={units === 'inch' ? 0.1 : 1}
+                    placeholder={selectedMachine.turretSafeZ !== undefined ? String(selectedMachine.turretSafeZ) : 'G28'}
+                    value={latheSafeIdxZ}
+                    onChange={(e) => setLatheSafeIdxZ(e.target.value)}
+                    className="min-h-[34px] rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+                  />
+                </label>
+              </div>
             </div>
           )}
         </div>
@@ -1505,6 +1643,14 @@ export default function App() {
           ) : (
             result && (
               <>
+                {result.warnings.length > 0 && (
+                  <div role="alert" className="shrink-0 space-y-1 rounded-lg border border-amber-600/80 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
+                    {result.warnings.map((w) => (
+                      <div key={w}>⚠ {w}</div>
+                    ))}
+                  </div>
+                )}
+
                 <div className={`grid min-h-0 flex-1 gap-3 ${workspaceSplit === 'split' ? 'grid-cols-12' : 'grid-cols-1'}`}>
                   {workspaceSplit !== 'code' && (
                     <div className={workspaceSplit === 'split' ? 'col-span-7 flex min-h-0 flex-col' : 'flex min-h-0 flex-col'}>
@@ -1513,6 +1659,8 @@ export default function App() {
                         isLathe={!isExternalMode && machineMode === 'lathe'}
                         operation={previewOp}
                         lathePlot={lathePlot}
+                        maxZPlane={!isExternalMode && machineMode === 'mill' ? parsedMaxZPlane : undefined}
+                        chuckSafeZ={!isExternalMode && machineMode === 'lathe' ? parsedChuckSafeZ : undefined}
                         onActiveLineChange={setActiveSimLine}
                         jumpToLine={jumpToLine}
                         expanded={workspaceSplit === 'plot'}
@@ -1576,12 +1724,21 @@ export default function App() {
             ) : (
               result && (
                 <>
+                  {result.warnings.length > 0 && (
+                    <div role="alert" className="space-y-1 rounded-lg border border-amber-600/80 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
+                      {result.warnings.map((w) => (
+                        <div key={w}>⚠ {w}</div>
+                      ))}
+                    </div>
+                  )}
                   <div className="h-[58vh] min-h-[340px]">
                     <Backplotter
                       gcode={result.gcode}
                       isLathe={!isExternalMode && machineMode === 'lathe'}
                       operation={previewOp}
                       lathePlot={lathePlot}
+                      maxZPlane={!isExternalMode && machineMode === 'mill' ? parsedMaxZPlane : undefined}
+                      chuckSafeZ={!isExternalMode && machineMode === 'lathe' ? parsedChuckSafeZ : undefined}
                       onActiveLineChange={setActiveSimLine}
                       jumpToLine={jumpToLine}
                     />
@@ -1600,6 +1757,13 @@ export default function App() {
 
         {mobileTab === 'gcode' && result && (
           <div className="flex flex-1 flex-col gap-2">
+            {result.warnings.length > 0 && (
+              <div role="alert" className="space-y-1 rounded-lg border border-amber-600/80 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
+                {result.warnings.map((w) => (
+                  <div key={w}>⚠ {w}</div>
+                ))}
+              </div>
+            )}
             <div className="rounded-lg border border-amber-700/70 bg-amber-950/30 px-3 py-2 text-[11px] text-amber-200">
               <strong>⚠ Dry-Run Required:</strong> Always verify and dry-run all G-code above the part before cutting. You assume all liability for crashes or damage.
             </div>

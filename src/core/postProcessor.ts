@@ -24,22 +24,12 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
       ? options.workOffsets
       : [options.workOffset || 'G54'];
   const warnings: string[] = [];
+  const pushWarning = (msg: string) => {
+    if (!warnings.includes(msg)) warnings.push(msg);
+  };
 
   const mainLines: string[] = [];
   const allSubBlocks: string[][] = [];
-
-  const pos = { x: ops[0].datumX, y: ops[0].datumY, z: ops[0].safeZ };
-  let activeFeed: number | null = null;
-  let activeMotion: 'G00' | 'G01' | 'G02' | 'G03' | null = null;
-  let activeTool: number | null = null;
-  let activeRpm: number | null = null;
-  let estSeconds = 0;
-
-  const bounds: BoundingBox = {
-    minX: Infinity, maxX: -Infinity,
-    minY: Infinity, maxY: -Infinity,
-    minZ: Infinity, maxZ: -Infinity,
-  };
 
   const round = (n: number): number => {
     const f = Math.pow(10, precision);
@@ -51,6 +41,90 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     const r = round(n);
     const s = r.toFixed(precision).replace(/0+$/, '');
     return s.endsWith('.') ? `${s}0` : s;
+  };
+
+  const maxZLimit =
+    options.maxZPlane !== undefined && Number.isFinite(options.maxZPlane)
+      ? round(options.maxZPlane)
+      : undefined;
+  if (maxZLimit !== undefined && maxZLimit <= 0) {
+    pushWarning(
+      `Max Z Plane (${fmt(maxZLimit)} ${units}) is at or below Z0 — verify part top clearance!`
+    );
+  }
+
+  const clampZ = (z: number, label = 'Z'): number => {
+    const rz = round(z);
+    if (maxZLimit !== undefined && rz > maxZLimit) {
+      pushWarning(
+        `MAX Z CLAMP: ${label} ${fmt(rz)} ${units} clamped to Max Z Plane ${fmt(maxZLimit)} ${units}.`
+      );
+      return maxZLimit;
+    }
+    return rz;
+  };
+
+  const maxRpmLimit =
+    machine.maxRpm !== undefined && machine.maxRpm > 0 ? Math.round(machine.maxRpm) : undefined;
+  const clampRpm = (rpm: number): number => {
+    const rounded = Math.round(rpm);
+    if (maxRpmLimit !== undefined && rounded > maxRpmLimit) {
+      pushWarning(
+        `RPM CLAMP: Requested S${rounded} clamped to ${machine.name} max S${maxRpmLimit}.`
+      );
+      return maxRpmLimit;
+    }
+    return rounded;
+  };
+
+  const maxFeedLimit =
+    machine.maxFeed !== undefined && machine.maxFeed > 0
+      ? round(
+          machine.defaultUnits === units
+            ? machine.maxFeed
+            : machine.defaultUnits === 'inch'
+            ? machine.maxFeed * 25.4
+            : machine.maxFeed / 25.4
+        )
+      : undefined;
+  const clampFeed = (feed: number): number => {
+    if (maxFeedLimit !== undefined && feed > maxFeedLimit + 1e-6) {
+      pushWarning(
+        `FEED CLAMP: Requested F${fmt(feed)} clamped to ${machine.name} max F${fmt(maxFeedLimit)} ${units}/min.`
+      );
+      return maxFeedLimit;
+    }
+    return feed;
+  };
+
+  const resolveOpSafeZ = (opSafeZ: number, opIdx: number): number => {
+    const raw =
+      options.globalSafeZ !== undefined && Number.isFinite(options.globalSafeZ)
+        ? options.globalSafeZ
+        : opSafeZ;
+    return clampZ(raw, `Op ${opIdx + 1} Safe Z`);
+  };
+
+  const pos = { x: ops[0].datumX, y: ops[0].datumY, z: resolveOpSafeZ(ops[0].safeZ, 0) };
+  let activeFeed: number | null = null;
+  let activeMotion: 'G00' | 'G01' | 'G02' | 'G03' | null = null;
+  let activeTool: number | null = null;
+  let activeRpm: number | null = null;
+  let estSeconds = 0;
+  const minCutZByTool = new Map<number, number>();
+
+  const recordCutZ = (zVal: number) => {
+    if (activeTool === null || zVal >= 0) return;
+    const prev = minCutZByTool.get(activeTool);
+    if (prev === undefined || zVal < prev) {
+      minCutZByTool.set(activeTool, zVal);
+    }
+  };
+
+  const bounds: BoundingBox = {
+    minX: Infinity, maxX: -Infinity,
+    minY: Infinity, maxY: -Infinity,
+    minZ: Infinity, maxZ: -Infinity,
   };
 
   const fmtComment = (text: string): string => {
@@ -77,7 +151,7 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     const words: string[] = [];
     const nextX = targetX !== undefined ? round(targetX) : pos.x;
     const nextY = targetY !== undefined ? round(targetY) : pos.y;
-    const nextZ = targetZ !== undefined ? round(targetZ) : pos.z;
+    const nextZ = targetZ !== undefined ? clampZ(targetZ, 'Z move') : pos.z;
 
     const dx = round(nextX - pos.x);
     const dy = round(nextY - pos.y);
@@ -113,12 +187,16 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
   const emitLinear = (buf: string[], x?: number, y?: number, z?: number, feed?: number) => {
     const { words, dist } = buildAxisWords(x, y, z);
     if (words.length === 0) return;
+    if (z !== undefined) recordCutZ(pos.z);
     const g = activeMotion === 'G01' ? '' : 'G01 ';
     activeMotion = 'G01';
     let feedStr = '';
-    if (feed !== undefined && feed !== activeFeed) {
-      activeFeed = feed;
-      feedStr = ` F${fmt(feed)}`;
+    if (feed !== undefined) {
+      const effFeed = clampFeed(feed);
+      if (effFeed !== activeFeed) {
+        activeFeed = effFeed;
+        feedStr = ` F${fmt(effFeed)}`;
+      }
     }
     buf.push(`${g}${words.join(' ')}${feedStr}`);
     if (activeFeed && activeFeed > 0) estSeconds += (dist / activeFeed) * 60;
@@ -131,6 +209,7 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     const isFullCircle = round(x) === pos.x && round(y) === pos.y;
 
     const { words } = buildAxisWords(isFullCircle ? undefined : x, isFullCircle ? undefined : y, z);
+    if (z !== undefined) recordCutZ(pos.z);
     if (isFullCircle) {
       updateBounds(cx - radius, cy - radius, pos.z);
       updateBounds(cx + radius, cy + radius, pos.z);
@@ -140,9 +219,12 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     const gPrefix = activeMotion === gCode ? '' : `${gCode} `;
     activeMotion = gCode;
     let feedStr = '';
-    if (feed !== undefined && feed !== activeFeed) {
-      activeFeed = feed;
-      feedStr = ` F${fmt(feed)}`;
+    if (feed !== undefined) {
+      const effFeed = clampFeed(feed);
+      if (effFeed !== activeFeed) {
+        activeFeed = effFeed;
+        feedStr = ` F${fmt(effFeed)}`;
+      }
     }
     const xyStr = words.length > 0 ? `${words.join(' ')} ` : '';
     buf.push(`${gPrefix}${xyStr}I${fmt(iVal)} J${fmt(jVal)}${feedStr}`);
@@ -150,57 +232,69 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     if (activeFeed && activeFeed > 0) estSeconds += (arcLen / activeFeed) * 60;
   };
 
-  const emitDrillCycle = (buf: string[], cmd: Extract<IRCommand, { type: 'drillCycle' }>) => {
+  const emitDrillCycle = (buf: string[], cmd: Extract<IRCommand, { type: 'drillCycle' }>, opOrigSafeZ: number, opIdx: number) => {
+    const effRPlane = clampZ(cmd.rPlane, 'Drill R-Plane');
+    const rawRetractZ =
+      options.globalSafeZ !== undefined &&
+      Number.isFinite(options.globalSafeZ) &&
+      Math.abs(cmd.retractZ - opOrigSafeZ) < 1e-6
+        ? options.globalSafeZ
+        : cmd.retractZ;
+    const effRetractZ = clampZ(rawRetractZ, `Op ${opIdx + 1} Drill Retract`);
+    const effFeed = clampFeed(cmd.feed);
+    recordCutZ(cmd.zBottom);
+
     const mustExpand = options.expandCannedCycles || !machine.supportsCannedCycles;
     if (mustExpand) {
       if (cmd.cycle === 'G84') {
-        warnings.push('Rigid tapping (G84) cannot be safely expanded to G1 moves.');
+        pushWarning('Rigid tapping (G84) cannot be safely expanded to G1 moves.');
       }
       buf.push(fmtComment(`EXPANDED ${cmd.cycle} CYCLE`));
       for (const hole of cmd.holes) {
         emitRapid(buf, hole.x, hole.y);
-        emitRapid(buf, undefined, undefined, cmd.rPlane);
+        emitRapid(buf, undefined, undefined, effRPlane);
         if ((cmd.cycle === 'G83' || cmd.cycle === 'G73') && cmd.peckQ && cmd.peckQ > 0) {
-          let curZ = cmd.rPlane;
+          let curZ = effRPlane;
           while (curZ > cmd.zBottom) {
             curZ = Math.max(cmd.zBottom, round(curZ - cmd.peckQ));
-            emitLinear(buf, undefined, undefined, curZ, cmd.feed);
+            emitLinear(buf, undefined, undefined, curZ, effFeed);
             if (curZ > cmd.zBottom) {
-              const retTo = cmd.cycle === 'G83' ? cmd.rPlane : Math.min(cmd.rPlane, curZ + (units === 'inch' ? 0.03 : 0.75));
+              const retTo = cmd.cycle === 'G83' ? effRPlane : Math.min(effRPlane, curZ + (units === 'inch' ? 0.03 : 0.75));
               emitRapid(buf, undefined, undefined, retTo);
               if (cmd.cycle === 'G83') {
-                emitRapid(buf, undefined, undefined, Math.min(cmd.rPlane, curZ + (units === 'inch' ? 0.02 : 0.5)));
+                emitRapid(buf, undefined, undefined, Math.min(effRPlane, curZ + (units === 'inch' ? 0.02 : 0.5)));
               }
             }
           }
         } else {
-          emitLinear(buf, undefined, undefined, cmd.zBottom, cmd.feed);
+          emitLinear(buf, undefined, undefined, cmd.zBottom, effFeed);
           if (cmd.cycle === 'G82' && cmd.dwellP) buf.push(`G04 P${fmt(cmd.dwellP)}`);
         }
-        emitRapid(buf, undefined, undefined, cmd.retractZ);
+        emitRapid(buf, undefined, undefined, effRetractZ);
       }
       return;
     }
 
     if (cmd.cycle === 'G84' && machine.rigidTapRequiresM29 && cmd.rpm) {
-      buf.push(`M29 S${Math.round(cmd.rpm)}`);
+      buf.push(`M29 S${clampRpm(cmd.rpm)}`);
     }
 
+    const retractCode = options.drillRetractMode ?? 'G98';
     cmd.holes.forEach((hole, idx) => {
       if (idx === 0) {
         const { words } = buildAxisWords(hole.x, hole.y);
-        const rVal = coordMode === 'G90' ? cmd.rPlane : round(cmd.rPlane - pos.z);
-        const zVal = coordMode === 'G90' ? cmd.zBottom : round(cmd.zBottom - cmd.rPlane);
-        const parts = ['G98', cmd.cycle, ...words, `Z${fmt(zVal)}`, `R${fmt(rVal)}`];
+        const rVal = coordMode === 'G90' ? effRPlane : round(effRPlane - pos.z);
+        const zVal = coordMode === 'G90' ? cmd.zBottom : round(cmd.zBottom - effRPlane);
+        const parts = [retractCode, cmd.cycle, ...words, `Z${fmt(zVal)}`, `R${fmt(rVal)}`];
         if ((cmd.cycle === 'G83' || cmd.cycle === 'G73') && cmd.peckQ) parts.push(`Q${fmt(cmd.peckQ)}`);
         if (cmd.cycle === 'G82' && cmd.dwellP) {
           const pVal = machine.controller === 'fanuc' ? Math.round(cmd.dwellP * 1000) : fmt(cmd.dwellP);
           parts.push(`P${pVal}`);
         }
-        parts.push(`F${fmt(cmd.feed)}`);
+        parts.push(`F${fmt(effFeed)}`);
         buf.push(parts.join(' '));
         activeMotion = null;
-        activeFeed = cmd.feed;
+        activeFeed = effFeed;
       } else {
         const { words } = buildAxisWords(hole.x, hole.y);
         buf.push(words.join(' '));
@@ -212,11 +306,18 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     activeMotion = null;
   };
 
-  const emitCuttingBody = (buf: string[], op: ToolpathOperation, cuttingCmds: IRCommand[], forSub: boolean) => {
+  const emitCuttingBody = (
+    buf: string[],
+    op: ToolpathOperation,
+    opSafeZ: number,
+    opIdx: number,
+    cuttingCmds: IRCommand[],
+    forSub: boolean
+  ) => {
     // Reset tracked pos to datum at start of cutting body
     pos.x = round(op.datumX);
     pos.y = round(op.datumY);
-    pos.z = round(op.safeZ);
+    pos.z = opSafeZ;
     activeMotion = null;
     activeFeed = null;
 
@@ -227,13 +328,23 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     for (const cmd of cuttingCmds) {
       switch (cmd.type) {
         case 'comment': buf.push(fmtComment(cmd.text)); break;
-        case 'rapid': emitRapid(buf, cmd.x, cmd.y, cmd.z); break;
+        case 'rapid': {
+          const targetZ =
+            cmd.z !== undefined &&
+            options.globalSafeZ !== undefined &&
+            Number.isFinite(options.globalSafeZ) &&
+            Math.abs(cmd.z - op.safeZ) < 1e-6
+              ? opSafeZ
+              : cmd.z;
+          emitRapid(buf, cmd.x, cmd.y, targetZ);
+          break;
+        }
         case 'linear': emitLinear(buf, cmd.x, cmd.y, cmd.z, cmd.feed); break;
         case 'arc': emitArc(buf, cmd.cw, cmd.x, cmd.y, cmd.cx, cmd.cy, cmd.z, cmd.feed); break;
-        case 'drillCycle': emitDrillCycle(buf, cmd); break;
+        case 'drillCycle': emitDrillCycle(buf, cmd, op.safeZ, opIdx); break;
         case 'cutterComp':
           if (machine.controller === 'grbl') {
-            if (cmd.mode !== 'G40') warnings.push('GRBL does not support G41/G42 cutter compensation; skipped.');
+            if (cmd.mode !== 'G40') pushWarning('GRBL does not support G41/G42 cutter compensation; skipped.');
           } else {
             buf.push(cmd.mode === 'G40' ? 'G40' : `${cmd.mode} D${cmd.dOffset ?? activeTool ?? 1}`);
           }
@@ -243,7 +354,7 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
 
     if (coordMode === 'G91') {
       if (forSub && options.subprogramStartsAtDatum) {
-        emitRapid(buf, undefined, undefined, op.safeZ);
+        emitRapid(buf, undefined, undefined, opSafeZ);
         emitRapid(buf, op.datumX, op.datumY);
       }
       buf.push('G90 ' + fmtComment('RESTORE ABSOLUTE MODE'));
@@ -279,6 +390,7 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
   // --- PROCESS EACH OPERATION (TOOL-FIRST ACROSS ALL SELECTED VISES G54..G59) ---
   ops.forEach((op, opIdx) => {
     const subNum = options.subprogramNumber + opIdx;
+    const opSafeZ = resolveOpSafeZ(op.safeZ, opIdx);
     const toolCmd = op.commands.find((c): c is Extract<IRCommand, { type: 'toolChange' }> => c.type === 'toolChange');
     const spindleCmd = op.commands.find((c): c is Extract<IRCommand, { type: 'spindle' }> => c.type === 'spindle');
     const coolantCmd = op.commands.find((c): c is Extract<IRCommand, { type: 'coolant' }> => c.type === 'coolant');
@@ -315,9 +427,12 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
       if (spindleCmd.dir === 'off') {
         mainLines.push('M05');
         activeRpm = null;
-      } else if (activeRpm !== Math.round(spindleCmd.rpm)) {
-        mainLines.push(`S${Math.round(spindleCmd.rpm)} ${spindleCmd.dir === 'cw' ? 'M03' : 'M04'}`);
-        activeRpm = Math.round(spindleCmd.rpm);
+      } else {
+        const effRpm = clampRpm(spindleCmd.rpm);
+        if (activeRpm !== effRpm) {
+          mainLines.push(`S${effRpm} ${spindleCmd.dir === 'cw' ? 'M03' : 'M04'}`);
+          activeRpm = effRpm;
+        }
       }
     }
 
@@ -331,7 +446,7 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
       } else if (subprogramMode === 'linuxcnc') {
         subLines.push(`O${subNum} sub ${fmtComment(`OP ${opIdx + 1}: ${op.name}`)}`);
       }
-      emitCuttingBody(subLines, op, cuttingCmds, true);
+      emitCuttingBody(subLines, op, opSafeZ, opIdx, cuttingCmds, true);
       subLines.push(subprogramMode === 'linuxcnc' ? `O${subNum} endsub` : 'M99');
       allSubBlocks.push(subLines);
     }
@@ -346,11 +461,11 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
       emitRapid(mainLines, op.datumX, op.datumY, undefined, 'G90');
 
       if (wcsIdx === 0 && needsHeightOffset && toolCmd && machine.controller !== 'grbl') {
-        mainLines.push(`G43 H${toolCmd.hOffset} Z${fmt(op.safeZ)}`);
-        pos.z = round(op.safeZ);
+        mainLines.push(`G43 H${toolCmd.hOffset} Z${fmt(opSafeZ)}`);
+        pos.z = opSafeZ;
         updateBounds(pos.x, pos.y, pos.z);
       } else {
-        emitRapid(mainLines, undefined, undefined, op.safeZ, 'G90');
+        emitRapid(mainLines, undefined, undefined, opSafeZ, 'G90');
       }
 
       if (wcsIdx === 0 && coolantCmd) {
@@ -362,14 +477,27 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
         else if (subprogramMode === 'm97') mainLines.push(`M97 P${subNum}`);
         else if (subprogramMode === 'linuxcnc') mainLines.push(`O${subNum} call`);
       } else {
-        emitCuttingBody(mainLines, op, cuttingCmds, false);
+        emitCuttingBody(mainLines, op, opSafeZ, opIdx, cuttingCmds, false);
       }
 
       if (wcsList.length > 1) {
-        emitRapid(mainLines, undefined, undefined, op.safeZ, 'G90');
+        emitRapid(mainLines, undefined, undefined, opSafeZ, 'G90');
       }
     });
   });
+
+  if (options.toolLibrary && options.toolLibrary.length > 0) {
+    minCutZByTool.forEach((minZ, toolNum) => {
+      const tool = options.toolLibrary!.find(
+        (t) => !t.category.startsWith('lathe-') && t.toolNumber === toolNum
+      );
+      if (tool?.fluteLength && tool.fluteLength > 0 && Math.abs(minZ) > tool.fluteLength + 1e-4) {
+        pushWarning(
+          `TOOL LOC WARNING (T${toolNum} ${tool.name}): Cut depth ${fmt(Math.abs(minZ))} ${units} exceeds Flute Length ${fmt(tool.fluteLength)} ${units} — check shank/holder clearance.`
+        );
+      }
+    });
+  }
 
   // --- PROGRAM FOOTER ---
   mainLines.push('');
