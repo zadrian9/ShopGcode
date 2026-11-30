@@ -249,9 +249,23 @@ export const CadImportPanel: React.FC<CadImportPanelProps> = ({
         {numInput('Z Top', params.zTop, (v) => onChange({ ...params, zTop: v }))}
         {numInput('Z Bottom', params.zBottom, (v) => onChange({ ...params, zBottom: v }))}
         {numInput('Stepdown', params.stepDown, (v) => onChange({ ...params, stepDown: v }))}
+        {numInput('R-Plane Z', params.rPlane, (v) => onChange({ ...params, rPlane: v }))}
+        {numInput('Safe Z', params.safeZ, (v) => onChange({ ...params, safeZ: v }))}
         {numInput('RPM', params.rpm, (v) => onChange({ ...params, rpm: v }), 100)}
         {numInput('Feed XY', params.feedXY, (v) => onChange({ ...params, feedXY: v }), 1)}
         {numInput('Plunge Feed', params.feedPlunge, (v) => onChange({ ...params, feedPlunge: v }), 1)}
+        <label className="col-span-2 flex flex-col gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Coolant</span>
+          <select
+            value={params.coolant}
+            onChange={(e) => onChange({ ...params, coolant: e.target.value as 'flood' | 'mist' | 'off' })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+          >
+            <option value="flood">Flood (M08)</option>
+            <option value="mist">Mist (M07)</option>
+            <option value="off">Off (M09)</option>
+          </select>
+        </label>
       </div>
 
       {/* PROFILE-SPECIFIC OPTIONS */}

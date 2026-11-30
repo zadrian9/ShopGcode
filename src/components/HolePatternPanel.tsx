@@ -96,10 +96,24 @@ export const HolePatternPanel: React.FC<HolePatternPanelProps> = ({ params, onCh
           </select>
         </label>
         {num('R-Plane Z', params.rPlane, (v) => onChange({ ...params, rPlane: v }))}
+        {num('Safe Z', params.safeZ, (v) => onChange({ ...params, safeZ: v }))}
         {num('Z Bottom', params.zBottom, (v) => onChange({ ...params, zBottom: v }))}
         {num('Peck Q', params.peckQ, (v) => onChange({ ...params, peckQ: v }))}
+        {num('Dwell P (s)', params.dwellP, (v) => onChange({ ...params, dwellP: Math.max(0, v) }), 0.1)}
         {num('Spindle RPM', params.rpm, (v) => onChange({ ...params, rpm: v }), 100)}
         {num('Feed Rate', params.feed, (v) => onChange({ ...params, feed: v }), 1)}
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Coolant</span>
+          <select
+            value={params.coolant}
+            onChange={(e) => onChange({ ...params, coolant: e.target.value as 'flood' | 'mist' | 'off' })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm"
+          >
+            <option value="flood">Flood (M08)</option>
+            <option value="mist">Mist (M07)</option>
+            <option value="off">Off (M09)</option>
+          </select>
+        </label>
       </div>
     </div>
   );

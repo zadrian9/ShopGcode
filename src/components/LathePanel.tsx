@@ -218,6 +218,7 @@ export const LathePanel: React.FC<LathePanelProps> = ({
           <>
             {num('Finish Feed', params.finishFeed, (v) => onChange({ ...params, finishFeed: v }), 0.001)}
             {num(params.isID ? 'Starter Bore Ø' : 'Stock Bar OD Ø', params.stockDia, (v) => onChange({ ...params, stockDia: v }))}
+            {num('Z Start', params.zStart, (v) => onChange({ ...params, zStart: v }), 0.01)}
             {num('Radial DOC', params.depthOfCut, (v) => onChange({ ...params, depthOfCut: v }), 0.01)}
             {num('CAD Scale', params.cadScale, (v) => onChange({ ...params, cadScale: Math.max(0.001, v) }), 0.1)}
             {num('Finish Stock X', params.finishAllowX, (v) => onChange({ ...params, finishAllowX: v }), 0.005)}
@@ -238,6 +239,7 @@ export const LathePanel: React.FC<LathePanelProps> = ({
             {num('Finish Feed', params.finishFeed, (v) => onChange({ ...params, finishFeed: v }), 0.001)}
             {num(params.isID ? 'Starter Bore Ø' : 'Stock OD Ø', params.stockDia, (v) => onChange({ ...params, stockDia: v }))}
             {num(params.isID ? 'Finish Bore Ø' : 'Finish OD Ø', params.finishDia, (v) => onChange({ ...params, finishDia: v }))}
+            {num('Z Start', params.zStart, (v) => onChange({ ...params, zStart: v }), 0.01)}
             {num('Cut Length (Z)', params.zLength, (v) => onChange({ ...params, zLength: v }))}
             {num('Radial DOC', params.depthOfCut, (v) => onChange({ ...params, depthOfCut: v }), 0.01)}
             {num('45° Chamfer', params.chamfer, (v) => onChange({ ...params, chamfer: Math.max(0, v) }), 0.01)}
@@ -274,6 +276,7 @@ export const LathePanel: React.FC<LathePanelProps> = ({
           <>
             {num('Major Dia Ø', params.stockDia, (v) => onChange({ ...params, stockDia: v }))}
             {num('Pitch (1/TPI)', params.threadPitch, (v) => onChange({ ...params, threadPitch: v }), 0.005)}
+            {num('Z Start', params.zStart, (v) => onChange({ ...params, zStart: v }), 0.01)}
             {num('Thread Length Z', params.zLength, (v) => onChange({ ...params, zLength: v }))}
             {num('First Pass DOC', params.threadFirstDoc, (v) => onChange({ ...params, threadFirstDoc: v }), 0.002)}
             {num('Spring Passes', params.threadSpringPasses, (v) => onChange({ ...params, threadSpringPasses: Math.max(0, Math.round(v)) }), 1)}
@@ -287,10 +290,23 @@ export const LathePanel: React.FC<LathePanelProps> = ({
         {params.opType === 'drill' && (
           <>
             {num('Stock OD Ø', params.stockDia, (v) => onChange({ ...params, stockDia: v }))}
+            {num('Z Start', params.zStart, (v) => onChange({ ...params, zStart: v }), 0.01)}
             {num('Drill Depth Z', params.drillDepth, (v) => onChange({ ...params, drillDepth: v }))}
             {num('Peck Q', params.drillPeck, (v) => onChange({ ...params, drillPeck: v }), 0.05)}
           </>
         )}
+
+        <label className="col-span-2 flex flex-col gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Coolant</span>
+          <select
+            value={params.coolant}
+            onChange={(e) => onChange({ ...params, coolant: e.target.value as 'flood' | 'off' })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+          >
+            <option value="flood">Flood (M08)</option>
+            <option value="off">Off (M09)</option>
+          </select>
+        </label>
       </div>
 
       <label className="flex items-center gap-2 text-xs text-slate-300">

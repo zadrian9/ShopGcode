@@ -205,6 +205,7 @@ export const EngravingPanel: React.FC<EngravingPanelProps> = ({ params, onChange
         {num('Engrave Z Depth', params.zDepth, (v) => onChange({ ...params, zDepth: v }), 0.002)}
         {num('Stepdown', params.stepDown, (v) => onChange({ ...params, stepDown: Math.max(0.001, v) }), 0.005)}
         {num('Stroke R-Plane', params.rPlane, (v) => onChange({ ...params, rPlane: v }), 0.01)}
+        {num('Safe Z', params.safeZ, (v) => onChange({ ...params, safeZ: v }), 0.05)}
         {num('Spindle RPM', params.rpm, (v) => onChange({ ...params, rpm: v }), 250)}
         {num('Engrave Feed XY', params.feedXY, (v) => onChange({ ...params, feedXY: v }), 1)}
         {num('Plunge Feed', params.feedPlunge, (v) => onChange({ ...params, feedPlunge: v }), 1)}

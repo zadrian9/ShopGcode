@@ -912,6 +912,24 @@ export default function App() {
     </label>
   );
 
+  const coolantSelect = (
+    value: 'flood' | 'mist' | 'off',
+    onChange: (c: 'flood' | 'mist' | 'off') => void
+  ) => (
+    <label className="flex flex-col gap-1">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Coolant</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as 'flood' | 'mist' | 'off')}
+        className="min-h-[40px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+      >
+        <option value="flood">Flood (M08)</option>
+        <option value="mist">Mist (M07)</option>
+        <option value="off">Off (M09)</option>
+      </select>
+    </label>
+  );
+
   const diagramKey =
     activeTab === 'slotHex'
       ? slotHex.mode
@@ -1024,9 +1042,14 @@ export default function App() {
           {numInput('Z Final', facing.zBottom, (v) => setFacing({ ...facing, zBottom: v }))}
           {numInput('Stepdown', facing.stepDown, (v) => setFacing({ ...facing, stepDown: v }))}
           {numInput('Stepover %', facing.stepOverPercent, (v) => setFacing({ ...facing, stepOverPercent: v }), 5)}
+          {numInput('Edge Overtravel', facing.overtravel, (v) => setFacing({ ...facing, overtravel: Math.max(0, v) }), 0.05)}
+          {numInput('R-Plane Z', facing.rPlane, (v) => setFacing({ ...facing, rPlane: v }))}
+          {numInput('Safe Z', facing.safeZ, (v) => setFacing({ ...facing, safeZ: v }))}
           {numInput('Spindle RPM', facing.rpm, (v) => setFacing({ ...facing, rpm: v }), 100)}
           {numInput('Feed XY', facing.feedXY, (v) => setFacing({ ...facing, feedXY: v }), 1)}
-          <label className="col-span-2 flex flex-col gap-1">
+          {numInput('Plunge Feed', facing.feedPlunge, (v) => setFacing({ ...facing, feedPlunge: v }), 1)}
+          {coolantSelect(facing.coolant, (c) => setFacing({ ...facing, coolant: c }))}
+          <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold uppercase text-slate-400">Cut Strategy</span>
             <select value={facing.mode} onChange={(e) => setFacing({ ...facing, mode: e.target.value as 'zigzag' | 'oneway' })} className="min-h-[40px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm">
               <option value="zigzag">Zig-Zag (Bi-Directional)</option>
@@ -1045,8 +1068,10 @@ export default function App() {
           {numInput('# of Holes', boltCircle.holeCount, (v) => setBoltCircle({ ...boltCircle, holeCount: Math.max(1, Math.round(v)) }), 1)}
           {numInput('Start Angle°', boltCircle.startAngleDeg, (v) => setBoltCircle({ ...boltCircle, startAngleDeg: v }), 15)}
           {numInput('R-Plane Z', boltCircle.rPlane, (v) => setBoltCircle({ ...boltCircle, rPlane: v }))}
+          {numInput('Safe Z', boltCircle.safeZ, (v) => setBoltCircle({ ...boltCircle, safeZ: v }))}
           {numInput('Z Bottom', boltCircle.zBottom, (v) => setBoltCircle({ ...boltCircle, zBottom: v }))}
           {numInput('Peck Q', boltCircle.peckQ, (v) => setBoltCircle({ ...boltCircle, peckQ: v }))}
+          {numInput('Dwell P (s)', boltCircle.dwellP, (v) => setBoltCircle({ ...boltCircle, dwellP: Math.max(0, v) }), 0.1)}
           {numInput('RPM', boltCircle.rpm, (v) => setBoltCircle({ ...boltCircle, rpm: v }), 100)}
           {numInput('Feed Rate', boltCircle.feed, (v) => setBoltCircle({ ...boltCircle, feed: v }), 1)}
           <label className="flex flex-col gap-1">
@@ -1059,6 +1084,9 @@ export default function App() {
               <option value="G84">G84 Rigid Tap</option>
             </select>
           </label>
+          <div className="col-span-2">
+            {coolantSelect(boltCircle.coolant, (c) => setBoltCircle({ ...boltCircle, coolant: c }))}
+          </div>
         </div>
       )}
 
@@ -1071,13 +1099,17 @@ export default function App() {
           {numInput('Center X', circPocket.centerX, (v) => setCircPocket({ ...circPocket, centerX: v }))}
           {numInput('Center Y', circPocket.centerY, (v) => setCircPocket({ ...circPocket, centerY: v }))}
           {numInput('Pocket Dia', circPocket.pocketDiameter, (v) => setCircPocket({ ...circPocket, pocketDiameter: v }))}
+          {numInput('Z Top', circPocket.zTop, (v) => setCircPocket({ ...circPocket, zTop: v }))}
           {numInput('Z Bottom', circPocket.zBottom, (v) => setCircPocket({ ...circPocket, zBottom: v }))}
           {numInput('Stepdown', circPocket.stepDown, (v) => setCircPocket({ ...circPocket, stepDown: v }))}
           {numInput('Stepover %', circPocket.stepOverPercent, (v) => setCircPocket({ ...circPocket, stepOverPercent: v }), 5)}
           {numInput('Finish Stock', circPocket.finishAllowance, (v) => setCircPocket({ ...circPocket, finishAllowance: v }), 0.005)}
+          {numInput('R-Plane Z', circPocket.rPlane, (v) => setCircPocket({ ...circPocket, rPlane: v }))}
+          {numInput('Safe Z', circPocket.safeZ, (v) => setCircPocket({ ...circPocket, safeZ: v }))}
           {numInput('RPM', circPocket.rpm, (v) => setCircPocket({ ...circPocket, rpm: v }), 100)}
           {numInput('Feed XY', circPocket.feedXY, (v) => setCircPocket({ ...circPocket, feedXY: v }), 1)}
           {numInput('Plunge/Helix F', circPocket.feedPlunge, (v) => setCircPocket({ ...circPocket, feedPlunge: v }), 1)}
+          {coolantSelect(circPocket.coolant, (c) => setCircPocket({ ...circPocket, coolant: c }))}
           <div className="col-span-2 grid grid-cols-2 overflow-hidden rounded-lg border border-slate-700 text-xs font-bold">
             <button type="button" onClick={() => setCircPocket({ ...circPocket, climb: true })} className={`min-h-[36px] ${circPocket.climb ? 'bg-cyan-600 text-white' : 'bg-slate-950 text-slate-400'}`}>Climb (G03)</button>
             <button type="button" onClick={() => setCircPocket({ ...circPocket, climb: false })} className={`min-h-[36px] ${!circPocket.climb ? 'bg-amber-600 text-white' : 'bg-slate-950 text-slate-400'}`}>Conventional (G02)</button>
@@ -1094,11 +1126,17 @@ export default function App() {
           {numInput('Length X', rectPocket.lengthX, (v) => setRectPocket({ ...rectPocket, lengthX: v }))}
           {numInput('Width Y', rectPocket.widthY, (v) => setRectPocket({ ...rectPocket, widthY: v }))}
           {numInput('Corner Radius', rectPocket.cornerRadius, (v) => setRectPocket({ ...rectPocket, cornerRadius: v }))}
+          {numInput('Z Top', rectPocket.zTop, (v) => setRectPocket({ ...rectPocket, zTop: v }))}
           {numInput('Z Bottom', rectPocket.zBottom, (v) => setRectPocket({ ...rectPocket, zBottom: v }))}
           {numInput('Stepdown', rectPocket.stepDown, (v) => setRectPocket({ ...rectPocket, stepDown: v }))}
+          {numInput('Stepover %', rectPocket.stepOverPercent, (v) => setRectPocket({ ...rectPocket, stepOverPercent: Math.max(5, Math.min(95, v)) }), 5)}
           {numInput('Finish Stock', rectPocket.finishAllowance, (v) => setRectPocket({ ...rectPocket, finishAllowance: v }), 0.005)}
+          {numInput('R-Plane Z', rectPocket.rPlane, (v) => setRectPocket({ ...rectPocket, rPlane: v }))}
+          {numInput('Safe Z', rectPocket.safeZ, (v) => setRectPocket({ ...rectPocket, safeZ: v }))}
           {numInput('RPM', rectPocket.rpm, (v) => setRectPocket({ ...rectPocket, rpm: v }), 100)}
           {numInput('Feed XY', rectPocket.feedXY, (v) => setRectPocket({ ...rectPocket, feedXY: v }), 1)}
+          {numInput('Plunge / Ramp F', rectPocket.feedPlunge, (v) => setRectPocket({ ...rectPocket, feedPlunge: v }), 1)}
+          {coolantSelect(rectPocket.coolant, (c) => setRectPocket({ ...rectPocket, coolant: c }))}
           <div className="col-span-2 grid grid-cols-2 overflow-hidden rounded-lg border border-slate-700 text-xs font-bold">
             <button type="button" onClick={() => setRectPocket({ ...rectPocket, climb: true })} className={`min-h-[36px] ${rectPocket.climb ? 'bg-cyan-600 text-white' : 'bg-slate-950 text-slate-400'}`}>Climb (G03)</button>
             <button type="button" onClick={() => setRectPocket({ ...rectPocket, climb: false })} className={`min-h-[36px] ${!rectPocket.climb ? 'bg-amber-600 text-white' : 'bg-slate-950 text-slate-400'}`}>Conventional (G02)</button>
@@ -1117,10 +1155,14 @@ export default function App() {
           {numInput('Center Y', threadMill.centerY, (v) => setThreadMill({ ...threadMill, centerY: v }))}
           {numInput('Major Dia', threadMill.majorDiameter, (v) => setThreadMill({ ...threadMill, majorDiameter: v }))}
           {numInput('Pitch (1/TPI)', threadMill.pitch, (v) => setThreadMill({ ...threadMill, pitch: v }), 0.005)}
+          {numInput('Z Top', threadMill.zTop, (v) => setThreadMill({ ...threadMill, zTop: v }))}
           {numInput('Thread Depth', threadMill.threadDepth, (v) => setThreadMill({ ...threadMill, threadDepth: v }))}
           {numInput('Radial Passes', threadMill.radialPasses, (v) => setThreadMill({ ...threadMill, radialPasses: Math.max(1, Math.round(v)) }), 1)}
+          {numInput('R-Plane Z', threadMill.rPlane, (v) => setThreadMill({ ...threadMill, rPlane: v }))}
+          {numInput('Safe Z', threadMill.safeZ, (v) => setThreadMill({ ...threadMill, safeZ: v }))}
           {numInput('RPM', threadMill.rpm, (v) => setThreadMill({ ...threadMill, rpm: v }), 100)}
           {numInput('Edge Feed', threadMill.feedPerimeter, (v) => setThreadMill({ ...threadMill, feedPerimeter: v }), 1)}
+          {coolantSelect(threadMill.coolant, (c) => setThreadMill({ ...threadMill, coolant: c }))}
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-semibold uppercase text-slate-400">ID / OD</span>
             <select value={threadMill.threadType} onChange={(e) => setThreadMill({ ...threadMill, threadType: e.target.value as 'ID' | 'OD' })} className="min-h-[40px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-sm">
@@ -1143,6 +1185,14 @@ export default function App() {
               <option value="LH-single">LH Single-Point</option>
               <option value="LH-multiform">LH Multi-Form</option>
             </select>
+          </label>
+          <label className="col-span-2 flex items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={threadMill.springPass}
+              onChange={(e) => setThreadMill({ ...threadMill, springPass: e.target.checked })}
+            />
+            Add Final Spring Pass (Zero-Stock Cleanup)
           </label>
         </div>
       )}

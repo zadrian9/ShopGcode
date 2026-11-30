@@ -152,9 +152,23 @@ export const BossChamferPanel: React.FC<BossChamferPanelProps> = ({ params, onCh
             {num('Finish Stock', params.finishAllowance, (v) => onChange({ ...params, finishAllowance: v }), 0.005)}
           </>
         )}
+        {num('R-Plane Z', params.rPlane, (v) => onChange({ ...params, rPlane: v }))}
+        {num('Safe Z', params.safeZ, (v) => onChange({ ...params, safeZ: v }))}
         {num('Spindle RPM', params.rpm, (v) => onChange({ ...params, rpm: v }), 100)}
         {num('Feed XY', params.feedXY, (v) => onChange({ ...params, feedXY: v }), 1)}
         {num('Plunge Feed', params.feedPlunge, (v) => onChange({ ...params, feedPlunge: v }), 1)}
+        <label className="flex flex-col gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Coolant</span>
+          <select
+            value={params.coolant}
+            onChange={(e) => onChange({ ...params, coolant: e.target.value as 'flood' | 'mist' | 'off' })}
+            className="min-h-[40px] rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm"
+          >
+            <option value="flood">Flood (M08)</option>
+            <option value="mist">Mist (M07)</option>
+            <option value="off">Off (M09)</option>
+          </select>
+        </label>
       </div>
 
       {/* CLIMB VS CONVENTIONAL */}
