@@ -1,0 +1,247 @@
+{
+  "metadata": {
+    "name": "Cubiko Parameter Reference Chart",
+    "sourceUrl": "https://docs.google.com/spreadsheets/d/1XByRXb3HICsPCQRzk7B3FdjLqLED6gOTEsJavNEkkbc/edit",
+    "units": {
+      "cnc": {
+        "cutDepthPerPassMm": "mm",
+        "feedRateMmMin": "mm/min",
+        "spindleSpeedRpm": "rpm"
+      },
+      "laser": {
+        "powerPercent": "%",
+        "speedPercent": "%"
+      }
+    }
+  },
+  "cnc": [
+    {
+      "id": "cnc-mdf",
+      "material": "MDF",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.5,
+      "feedRateMmMin": 800,
+      "spindleSpeedRpm": 6000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": null
+    },
+    {
+      "id": "cnc-pinewood",
+      "material": "Pinewood",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.2,
+      "feedRateMmMin": 800,
+      "spindleSpeedRpm": 6000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": null
+    },
+    {
+      "id": "cnc-beechwood",
+      "material": "Beechwood",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.2,
+      "feedRateMmMin": 360,
+      "spindleSpeedRpm": 6000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": null
+    },
+    {
+      "id": "cnc-6061-aluminum",
+      "material": "6061 Aluminum",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 100,
+      "spindleSpeedRpm": 8000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": "Guideline for light cutting"
+    },
+    {
+      "id": "cnc-acrylic",
+      "material": "Acrylic",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 600,
+      "spindleSpeedRpm": 6000,
+      "tool": "Tapered Bit",
+      "remarks": "Parameters for engraving graphic designs"
+    },
+    {
+      "id": "cnc-pcb",
+      "material": "PCB",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 300,
+      "spindleSpeedRpm": 8000,
+      "tool": "Tapered Bit",
+      "remarks": null
+    },
+    {
+      "id": "cnc-gold",
+      "material": "Gold",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 100,
+      "spindleSpeedRpm": 8000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": "Caution for thin sheets"
+    },
+    {
+      "id": "cnc-silver",
+      "material": "Silver",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 100,
+      "spindleSpeedRpm": 8000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": "Caution for thin sheets"
+    },
+    {
+      "id": "cnc-brass",
+      "material": "Brass",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 100,
+      "spindleSpeedRpm": 8000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": "Caution for thin sheets"
+    },
+    {
+      "id": "cnc-black-walnut",
+      "material": "Black Walnut",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.2,
+      "feedRateMmMin": 360,
+      "spindleSpeedRpm": 6000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": null
+    },
+    {
+      "id": "cnc-rosewood",
+      "material": "Rosewood",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.2,
+      "feedRateMmMin": 800,
+      "spindleSpeedRpm": 6000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": null
+    },
+    {
+      "id": "cnc-paper",
+      "material": "Paper",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 2000,
+      "spindleSpeedRpm": null,
+      "tool": "Pen",
+      "remarks": "Parameters for pen drawing"
+    },
+    {
+      "id": "cnc-carbon-fiber",
+      "material": "Carbon Fiber",
+      "spindle": "775 Motor",
+      "cutDepthPerPassMm": 0.1,
+      "feedRateMmMin": 100,
+      "spindleSpeedRpm": 5000,
+      "tool": "3.175 Single-Flute End Mill",
+      "remarks": "Use appropriate safety precautions"
+    }
+  ],
+  "laser": [
+    {
+      "id": "laser-5mm-basswood-engrave",
+      "material": "5mm Basswood",
+      "operation": "engrave",
+      "powerPercent": 30,
+      "speedPercent": 80,
+      "note": null
+    },
+    {
+      "id": "laser-5mm-basswood-cut",
+      "material": "5mm Basswood",
+      "operation": "cut",
+      "powerPercent": 100,
+      "speedPercent": 15,
+      "note": null
+    },
+    {
+      "id": "laser-5mm-plywood-engrave",
+      "material": "5mm Plywood",
+      "operation": "engrave",
+      "powerPercent": 70,
+      "speedPercent": 60,
+      "note": null
+    },
+    {
+      "id": "laser-5mm-plywood-cut",
+      "material": "5mm Plywood",
+      "operation": "cut",
+      "powerPercent": 100,
+      "speedPercent": 11,
+      "note": null
+    },
+    {
+      "id": "laser-kraft-paper-engrave",
+      "material": "Kraft Paper",
+      "operation": "engrave",
+      "powerPercent": 60,
+      "speedPercent": 80,
+      "note": null
+    },
+    {
+      "id": "laser-kraft-paper-cut",
+      "material": "Kraft Paper",
+      "operation": "cut",
+      "powerPercent": 100,
+      "speedPercent": 40,
+      "note": null
+    },
+    {
+      "id": "laser-acrylic-engrave",
+      "material": "Acrylic",
+      "operation": "engrave",
+      "powerPercent": 60,
+      "speedPercent": 80,
+      "note": "Do not engrave on the transparent surface directly. Paste a kraft paper film above the surface before engraving."
+    },
+    {
+      "id": "laser-acrylic-cut",
+      "material": "Acrylic",
+      "operation": "cut",
+      "powerPercent": 100,
+      "speedPercent": 8,
+      "note": null
+    },
+    {
+      "id": "laser-solid-wood-engrave",
+      "material": "Solid Wood",
+      "operation": "engrave",
+      "powerPercent": 70,
+      "speedPercent": 80,
+      "note": null
+    },
+    {
+      "id": "laser-leather-engrave",
+      "material": "Leather",
+      "operation": "engrave",
+      "powerPercent": 40,
+      "speedPercent": 100,
+      "note": null
+    },
+    {
+      "id": "laser-stainless-steel-engrave",
+      "material": "Stainless Steel",
+      "operation": "engrave",
+      "powerPercent": 100,
+      "speedPercent": 1,
+      "note": "Paint the material black before engraving."
+    },
+    {
+      "id": "laser-slate-coaster-engrave",
+      "material": "Slate Coaster",
+      "operation": "engrave",
+      "powerPercent": 70,
+      "speedPercent": 90,
+      "note": null
+    }
+  ]
+}

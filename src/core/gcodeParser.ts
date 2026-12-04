@@ -40,6 +40,7 @@ export function parseGcodeToSim(gcode: string, forceLathe?: boolean): ParsedGcod
   const upperAll = gcode.toUpperCase();
   const isLathe = forceLathe ?? (/\bG18\b/.test(upperAll) && !/\bG17\b/.test(upperAll));
   const isRadiusMode = isLathe && upperAll.includes('RADIUS MODE');
+  const isHeidenhainIso = /^%O\d+\s+G7[01]/m.test(upperAll) || upperAll.includes('HEIDENHAIN');
 
   const segments: ParsedSimSegment[] = [];
   const bounds: BoundingBox = {
@@ -71,7 +72,10 @@ export function parseGcodeToSim(gcode: string, forceLathe?: boolean): ParsedGcod
 
   for (let lineIdx = 0; lineIdx < rawLines.length; lineIdx++) {
     const clean = stripComments(rawLines[lineIdx]);
-    if (!clean || clean === '%' || clean.startsWith('O')) continue;
+    if (!clean || clean.startsWith('%') || clean.startsWith('O')) continue;
+
+    // Skip Siemens SUPA and Heidenhain M91 machine-datum retract lines
+    if (/\bSUPA\b/.test(clean) || /\bM91\b/.test(clean)) continue;
 
     const words = parseWords(clean);
     if (words.length === 0) continue;
@@ -199,8 +203,8 @@ export function parseGcodeToSim(gcode: string, forceLathe?: boolean): ParsedGcod
     // Arc Moves (G02 / G03)
     if (motion === 'G02' || motion === 'G03') {
       const cw = motion === 'G02';
-      let cx = curX + (vals.I ?? 0);
-      let cy = curY + (vals.J ?? 0);
+      let cx = isHeidenhainIso && absMode ? (vals.I !== undefined ? vals.I : curX) : curX + (vals.I ?? 0);
+      let cy = isHeidenhainIso && absMode ? (vals.J !== undefined ? vals.J : curY) : curY + (vals.J ?? 0);
       let r = Math.hypot(curX - cx, curY - cy);
 
       // Handle R-format arcs if I/J omitted

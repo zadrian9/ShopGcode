@@ -155,11 +155,30 @@ export const dbApi = {
     tools.sort((a, b) => a.toolNumber - b.toolNumber);
 
     const machines = await getAll<MachineProfile>('machines');
-    const existingIds = new Set(machines.map((m) => m.id));
+    const machineMap = new Map(machines.map((m) => [m.id, m]));
     for (const def of Object.values(DEFAULT_MACHINES)) {
-      if (!existingIds.has(def.id)) {
+      const existing = machineMap.get(def.id);
+      if (!existing) {
         await putItem('machines', def);
         machines.push(def);
+      } else {
+        const patched: MachineProfile = {
+          ...existing,
+          supportsSubprograms: existing.supportsSubprograms ?? def.supportsSubprograms,
+          supportsCoolant: existing.supportsCoolant ?? def.supportsCoolant,
+          workAreaMm: existing.workAreaMm ?? def.workAreaMm,
+          defaultBaudRate: existing.defaultBaudRate ?? def.defaultBaudRate,
+        };
+        if (
+          patched.supportsSubprograms !== existing.supportsSubprograms ||
+          patched.supportsCoolant !== existing.supportsCoolant ||
+          patched.workAreaMm !== existing.workAreaMm ||
+          patched.defaultBaudRate !== existing.defaultBaudRate
+        ) {
+          await putItem('machines', patched);
+          const idx = machines.findIndex((m) => m.id === def.id);
+          if (idx >= 0) machines[idx] = patched;
+        }
       }
     }
 

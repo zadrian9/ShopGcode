@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import type { MachineProfile } from '../core/ir';
 
 interface SerialPortLike {
   open: (opts: {
@@ -19,18 +20,20 @@ interface NavigatorWithSerial extends Navigator {
 
 interface DncPanelProps {
   gcode: string;
+  machine?: MachineProfile;
   onClose: () => void;
 }
 
-export const DncPanel: React.FC<DncPanelProps> = ({ gcode, onClose }) => {
+export const DncPanel: React.FC<DncPanelProps> = ({ gcode, machine, onClose }) => {
+  const isGrbl = machine?.controller === 'grbl';
   const supported = Boolean((navigator as NavigatorWithSerial).serial);
   const [port, setPort] = useState<SerialPortLike | null>(null);
-  const [baudRate, setBaudRate] = useState(9600);
-  const [framing, setFraming] = useState<'7E1' | '8N1'>('7E1');
-  const [flowMode, setFlowMode] = useState<'xonxoff' | 'hardware' | 'none'>('xonxoff');
-  const [dripFeed, setDripFeed] = useState(false);
+  const [baudRate, setBaudRate] = useState(machine?.defaultBaudRate ?? (isGrbl ? 115200 : 9600));
+  const [framing, setFraming] = useState<'7E1' | '8N1'>(isGrbl ? '8N1' : '7E1');
+  const [flowMode, setFlowMode] = useState<'xonxoff' | 'hardware' | 'none'>(isGrbl ? 'none' : 'xonxoff');
+  const [dripFeed, setDripFeed] = useState(isGrbl);
   const [dripDelayMs, setDripDelayMs] = useState(30);
-  const [waitForOk, setWaitForOk] = useState(false);
+  const [waitForOk, setWaitForOk] = useState(isGrbl);
 
   const [status, setStatus] = useState<'idle' | 'sending' | 'paused' | 'done' | 'error'>('idle');
   const [sentLines, setSentLines] = useState(0);

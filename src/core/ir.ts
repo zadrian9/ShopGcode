@@ -1,4 +1,11 @@
-export type ControllerType = 'fanuc' | 'haas' | 'haas-classic' | 'linuxcnc' | 'grbl';
+export type ControllerType =
+  | 'fanuc'
+  | 'haas'
+  | 'haas-classic'
+  | 'linuxcnc'
+  | 'grbl'
+  | 'siemens'
+  | 'heidenhain';
 export type UnitSystem = 'inch' | 'mm';
 export type CoordMode = 'G90' | 'G91';
 export type SubprogramMode = 'none' | 'm98' | 'm97' | 'linuxcnc';
@@ -14,12 +21,16 @@ export interface MachineProfile {
   programNumberDigits: 4 | 5;
   commentStyle: 'paren' | 'semicolon';
   supportsCannedCycles: boolean;
+  supportsSubprograms?: boolean;
+  supportsCoolant?: boolean;
   rigidTapRequiresM29: boolean;
   safeStartLine: string;
   endRetractLine: string;
   fileExtension: string;
   maxRpm?: number;
   maxFeed?: number;
+  workAreaMm?: { x: number; y: number; z: number };
+  defaultBaudRate?: number;
   turretSafeX?: number;
   turretSafeZ?: number;
 }
@@ -105,7 +116,7 @@ export interface PostResult {
   warnings: string[];
 }
 
-export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
+export const DEFAULT_MACHINES: Record<string, MachineProfile> = {
   fanuc: {
     id: 'fanuc-default',
     name: 'Fanuc 0i / 31i Mill',
@@ -116,12 +127,15 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     programNumberDigits: 4,
     commentStyle: 'paren',
     supportsCannedCycles: true,
+    supportsSubprograms: true,
+    supportsCoolant: true,
     rigidTapRequiresM29: true,
     safeStartLine: 'G17 G40 G49 G80 G90',
     endRetractLine: 'G91 G28 Z0.\nG28 Y0.\nG90',
     fileExtension: '.nc',
     maxRpm: 10000,
     maxFeed: 400,
+    defaultBaudRate: 9600,
   },
   haas: {
     id: 'haas-default',
@@ -133,12 +147,15 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     programNumberDigits: 5,
     commentStyle: 'paren',
     supportsCannedCycles: true,
+    supportsSubprograms: true,
+    supportsCoolant: true,
     rigidTapRequiresM29: false,
     safeStartLine: 'G17 G40 G49 G80 G90',
     endRetractLine: 'G53 G00 Z0.\nG53 G00 Y0.',
     fileExtension: '.nc',
     maxRpm: 8100,
-    maxFeed: 500,
+    maxFeed: 650,
+    defaultBaudRate: 115200,
   },
   'haas-classic': {
     id: 'haas-classic-default',
@@ -150,12 +167,15 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     programNumberDigits: 5,
     commentStyle: 'paren',
     supportsCannedCycles: true,
+    supportsSubprograms: true,
+    supportsCoolant: true,
     rigidTapRequiresM29: false,
     safeStartLine: 'G00 G17 G40 G49 G80 G90',
     endRetractLine: 'G91 G28 Z0.\nG28 Y0.\nG90',
     fileExtension: '.nc',
     maxRpm: 7500,
-    maxFeed: 300,
+    maxFeed: 500,
+    defaultBaudRate: 9600,
   },
   linuxcnc: {
     id: 'linuxcnc-default',
@@ -167,12 +187,15 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     programNumberDigits: 4,
     commentStyle: 'paren',
     supportsCannedCycles: true,
+    supportsSubprograms: true,
+    supportsCoolant: true,
     rigidTapRequiresM29: false,
     safeStartLine: 'G17 G40 G49 G80 G90 G64 P0.001',
     endRetractLine: 'G53 G00 Z0.',
     fileExtension: '.ngc',
-    maxRpm: 5000,
+    maxRpm: 10000,
     maxFeed: 200,
+    defaultBaudRate: 115200,
   },
   grbl: {
     id: 'grbl-default',
@@ -184,11 +207,75 @@ export const DEFAULT_MACHINES: Record<ControllerType, MachineProfile> = {
     programNumberDigits: 4,
     commentStyle: 'semicolon',
     supportsCannedCycles: false,
+    supportsSubprograms: false,
+    supportsCoolant: true,
     rigidTapRequiresM29: false,
     safeStartLine: 'G17 G90 G94',
-    endRetractLine: 'G53 G0 Z0.',
+    endRetractLine: 'G53 G0 Z0',
     fileExtension: '.nc',
     maxRpm: 24000,
     maxFeed: 3000,
+    defaultBaudRate: 115200,
+  },
+  cubiko: {
+    id: 'cubiko-default',
+    name: 'Genmitsu Cubiko (GRBL 1.1)',
+    controller: 'grbl',
+    defaultUnits: 'mm',
+    usePercentWrapper: false,
+    programNumberPrefix: 'none',
+    programNumberDigits: 4,
+    commentStyle: 'semicolon',
+    supportsCannedCycles: false,
+    supportsSubprograms: false,
+    supportsCoolant: false,
+    rigidTapRequiresM29: false,
+    safeStartLine: 'G17 G90 G94',
+    endRetractLine: 'G53 G0 Z0',
+    fileExtension: '.nc',
+    maxRpm: 10000,
+    maxFeed: 2000,
+    workAreaMm: { x: 145, y: 110, z: 40 },
+    defaultBaudRate: 115200,
+  },
+  siemens: {
+    id: 'siemens-default',
+    name: 'Siemens SINUMERIK 840D / ONE',
+    controller: 'siemens',
+    defaultUnits: 'mm',
+    usePercentWrapper: false,
+    programNumberPrefix: 'none',
+    programNumberDigits: 4,
+    commentStyle: 'semicolon',
+    supportsCannedCycles: false,
+    supportsSubprograms: false,
+    supportsCoolant: true,
+    rigidTapRequiresM29: false,
+    safeStartLine: 'G17 G40 G90 G94',
+    endRetractLine: 'SUPA G00 Z0 D0',
+    fileExtension: '.mpf',
+    maxRpm: 12000,
+    maxFeed: 10000,
+    defaultBaudRate: 115200,
+  },
+  heidenhain: {
+    id: 'heidenhain-default',
+    name: 'Heidenhain TNC7 / iTNC (ISO)',
+    controller: 'heidenhain',
+    defaultUnits: 'mm',
+    usePercentWrapper: false,
+    programNumberPrefix: 'none',
+    programNumberDigits: 4,
+    commentStyle: 'semicolon',
+    supportsCannedCycles: false,
+    supportsSubprograms: false,
+    supportsCoolant: true,
+    rigidTapRequiresM29: false,
+    safeStartLine: 'G17 G40 G90 G94',
+    endRetractLine: 'G00 Z0 M91',
+    fileExtension: '.i',
+    maxRpm: 18000,
+    maxFeed: 10000,
+    defaultBaudRate: 115200,
   },
 };

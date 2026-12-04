@@ -16,9 +16,12 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
   }
 
   const { machine, units, coordMode, subprogramMode } = options;
+  const isGrbl = machine.controller === 'grbl';
+  const isSiemens = machine.controller === 'siemens';
+  const isHeidenhain = machine.controller === 'heidenhain';
   const precision = units === 'inch' ? 4 : 3;
   const padDigits = machine.programNumberDigits ?? (machine.controller.startsWith('haas') ? 5 : 4);
-  const useSub = subprogramMode !== 'none';
+  const useSub = subprogramMode !== 'none' && machine.supportsSubprograms !== false && !isGrbl;
   const wcsList =
     options.workOffsets && options.workOffsets.length > 0
       ? options.workOffsets
@@ -27,6 +30,28 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
   const pushWarning = (msg: string) => {
     if (!warnings.includes(msg)) warnings.push(msg);
   };
+  if (subprogramMode !== 'none' && !useSub) {
+    if (isSiemens) {
+      pushWarning('Siemens 840D uses .SPF / L-subprogram calls rather than M98/M97/O-sub; inlined into main program.');
+    } else if (isHeidenhain) {
+      pushWarning('Heidenhain ISO uses G98 L# local labels rather than M98/M97/O-sub; inlined into main program.');
+    } else {
+      pushWarning('GRBL does not support subprograms (M98/M97/O-sub); inlined into main program.');
+    }
+  } else if (useSub) {
+    if (machine.controller === 'fanuc' && subprogramMode === 'm97') {
+      pushWarning('Fanuc 0i/31i uses M98 for subprograms; M97 is a Haas local subprogram code — verify MTB support.');
+    }
+    if (
+      (machine.controller === 'fanuc' || machine.controller === 'haas' || machine.controller === 'haas-classic') &&
+      subprogramMode === 'linuxcnc'
+    ) {
+      pushWarning('O-word subprograms (O### sub/call) are LinuxCNC/PathPilot syntax and unsupported on Fanuc/Haas; use M98 or M97.');
+    }
+    if (machine.controller === 'linuxcnc' && subprogramMode === 'm97') {
+      pushWarning('LinuxCNC / PathPilot does not support Haas M97 local subprograms; use LinuxCNC O-sub or M98.');
+    }
+  }
 
   const mainLines: string[] = [];
   const allSubBlocks: string[][] = [];
@@ -203,12 +228,20 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
   };
 
   const emitArc = (buf: string[], cw: boolean, x: number, y: number, cx: number, cy: number, z?: number, feed?: number) => {
-    const iVal = round(cx - pos.x);
-    const jVal = round(cy - pos.y);
-    const radius = Math.hypot(iVal, jVal);
+    const dxCenter = round(cx - pos.x);
+    const dyCenter = round(cy - pos.y);
+    const radius = Math.hypot(dxCenter, dyCenter);
+    const useAbsIJ = isHeidenhain && coordMode === 'G90';
+    const iVal = useAbsIJ ? round(cx) : dxCenter;
+    const jVal = useAbsIJ ? round(cy) : dyCenter;
     const isFullCircle = round(x) === pos.x && round(y) === pos.y;
+    const emitExplicitFullCircleXY = (isHeidenhain || isSiemens) && coordMode === 'G90';
 
-    const { words } = buildAxisWords(isFullCircle ? undefined : x, isFullCircle ? undefined : y, z);
+    const { words } = buildAxisWords(
+      isFullCircle && !emitExplicitFullCircleXY ? undefined : x,
+      isFullCircle && !emitExplicitFullCircleXY ? undefined : y,
+      z
+    );
     if (z !== undefined) recordCutZ(pos.z);
     if (isFullCircle) {
       updateBounds(cx - radius, cy - radius, pos.z);
@@ -247,7 +280,13 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     const mustExpand = options.expandCannedCycles || !machine.supportsCannedCycles;
     if (mustExpand) {
       if (cmd.cycle === 'G84') {
-        pushWarning('Rigid tapping (G84) cannot be safely expanded to G1 moves.');
+        if (isSiemens) {
+          pushWarning('Rigid tapping (G84) cannot be safely expanded to G1 moves — use native Siemens CYCLE84.');
+        } else if (isHeidenhain) {
+          pushWarning('Rigid tapping (G84) cannot be safely expanded to G1 moves — use Heidenhain CYCL DEF 207 or ISO G84 with pitch feed.');
+        } else {
+          pushWarning('Rigid tapping (G84) cannot be safely expanded to G1 moves.');
+        }
       }
       buf.push(fmtComment(`EXPANDED ${cmd.cycle} CYCLE`));
       for (const hole of cmd.holes) {
@@ -268,11 +307,24 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
           }
         } else {
           emitLinear(buf, undefined, undefined, cmd.zBottom, effFeed);
-          if (cmd.cycle === 'G82' && cmd.dwellP) buf.push(`G04 P${fmt(cmd.dwellP)}`);
+          if (cmd.cycle === 'G82' && cmd.dwellP) {
+            if (isSiemens || isHeidenhain) {
+              buf.push(`G04 F${fmt(cmd.dwellP)}`);
+            } else {
+              const pVal = machine.controller === 'fanuc' ? Math.round(cmd.dwellP * 1000) : fmt(cmd.dwellP);
+              buf.push(`G04 P${pVal}`);
+            }
+          }
         }
         emitRapid(buf, undefined, undefined, effRetractZ);
       }
       return;
+    }
+
+    if (machine.controller === 'linuxcnc' && cmd.cycle === 'G84') {
+      pushWarning(
+        'LinuxCNC / PathPilot uses G33.1 for rigid tapping (G84 requires a floating tap holder or PathPilot macro); verify before running.'
+      );
     }
 
     if (cmd.cycle === 'G84' && machine.rigidTapRequiresM29 && cmd.rpm) {
@@ -343,7 +395,7 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
         case 'arc': emitArc(buf, cmd.cw, cmd.x, cmd.y, cmd.cx, cmd.cy, cmd.z, cmd.feed); break;
         case 'drillCycle': emitDrillCycle(buf, cmd, op.safeZ, opIdx); break;
         case 'cutterComp':
-          if (machine.controller === 'grbl') {
+          if (isGrbl) {
             if (cmd.mode !== 'G40') pushWarning('GRBL does not support G41/G42 cutter compensation; skipped.');
           } else {
             buf.push(cmd.mode === 'G40' ? 'G40' : `${cmd.mode} D${cmd.dOffset ?? activeTool ?? 1}`);
@@ -364,7 +416,11 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
 
   // --- PROGRAM HEADER & SAFETY DISCLAIMER ---
   const progTitle = ops.length === 1 ? ops[0].name : `MULTI-OP JOB (${ops.length} OPS)`;
-  if (machine.usePercentWrapper) mainLines.push('%');
+  if (isHeidenhain) {
+    mainLines.push(`%O${String(options.programNumber).padStart(padDigits, '0')} ${units === 'inch' ? 'G70' : 'G71'}`);
+  } else if (machine.usePercentWrapper) {
+    mainLines.push('%');
+  }
   if (machine.programNumberPrefix === 'O') {
     mainLines.push(`O${String(options.programNumber).padStart(padDigits, '0')} ${fmtComment(progTitle)}`);
   } else {
@@ -385,7 +441,12 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     }
   }
   toolSummary.forEach((desc, num) => mainLines.push(fmtComment(`T${num}: ${desc}`)));
-  mainLines.push(`${machine.safeStartLine} ${units === 'inch' ? 'G20' : 'G21'}`);
+  const safeStart =
+    machine.controller === 'linuxcnc' && units === 'mm'
+      ? machine.safeStartLine.replace(/G64\s+P0\.001\b/i, 'G64 P0.025')
+      : machine.safeStartLine;
+  const unitCode = isSiemens || isHeidenhain ? (units === 'inch' ? 'G70' : 'G71') : units === 'inch' ? 'G20' : 'G21';
+  mainLines.push(`${safeStart} ${unitCode}`);
 
   // --- PROCESS EACH OPERATION (TOOL-FIRST ACROSS ALL SELECTED VISES G54..G59) ---
   ops.forEach((op, opIdx) => {
@@ -406,15 +467,25 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
       const needsChange = activeTool !== toolCmd.toolNumber;
       if (needsChange) {
         if (activeTool !== null) {
-          mainLines.push('M09');
+          if (machine.supportsCoolant !== false) mainLines.push('M09');
           mainLines.push('M05');
-          if (machine.controller !== 'grbl') {
-            mainLines.push(machine.controller === 'haas' ? 'G53 G00 Z0.' : 'G91 G28 Z0.\nG90');
+          if (!isGrbl) {
+            if (isSiemens) {
+              mainLines.push('SUPA G00 Z0 D0');
+            } else if (isHeidenhain) {
+              mainLines.push('G00 Z0 M91');
+            } else {
+              mainLines.push(machine.controller === 'haas' ? 'G53 G00 Z0.' : 'G91 G28 Z0.\nG90');
+            }
+          } else {
+            mainLines.push('M00');
+            mainLines.push(fmtComment(`MANUAL TOOL CHANGE TO T${toolCmd.toolNumber}`));
+            pushWarning('Multi-tool GRBL job: inserted M00 pause for manual tool change (GRBL does not support M06).');
           }
         }
-        if (options.optionalStopBeforeTool) mainLines.push('M01');
+        if (options.optionalStopBeforeTool && !isGrbl) mainLines.push('M01');
         if (toolCmd.description) mainLines.push(fmtComment(`T${toolCmd.toolNumber}: ${toolCmd.description}`));
-        if (machine.controller !== 'grbl') mainLines.push(`T${toolCmd.toolNumber} M06`);
+        if (!isGrbl) mainLines.push(`T${toolCmd.toolNumber} M06`);
         activeTool = toolCmd.toolNumber;
         activeRpm = null;
         needsHeightOffset = true;
@@ -424,10 +495,15 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     }
 
     if (spindleCmd) {
-      if (spindleCmd.dir === 'off') {
-        mainLines.push('M05');
+      if (spindleCmd.dir === 'off' || spindleCmd.rpm <= 0) {
+        if (activeRpm !== null || spindleCmd.dir === 'off') {
+          mainLines.push('M05');
+        }
         activeRpm = null;
       } else {
+        if (isGrbl && spindleCmd.dir === 'ccw') {
+          pushWarning('GRBL M04 is reserved for Laser Mode ($32=1) or reversible spindles; verify spindle direction.');
+        }
         const effRpm = clampRpm(spindleCmd.rpm);
         if (activeRpm !== effRpm) {
           mainLines.push(`S${effRpm} ${spindleCmd.dir === 'cw' ? 'M03' : 'M04'}`);
@@ -460,16 +536,27 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
       activeMotion = null;
       emitRapid(mainLines, op.datumX, op.datumY, undefined, 'G90');
 
-      if (wcsIdx === 0 && needsHeightOffset && toolCmd && machine.controller !== 'grbl') {
-        mainLines.push(`G43 H${toolCmd.hOffset} Z${fmt(opSafeZ)}`);
-        pos.z = opSafeZ;
-        updateBounds(pos.x, pos.y, pos.z);
+      if (wcsIdx === 0 && needsHeightOffset && toolCmd && !isGrbl) {
+        if (isSiemens) {
+          mainLines.push('D1');
+          emitRapid(mainLines, undefined, undefined, opSafeZ, 'G90');
+        } else if (isHeidenhain) {
+          emitRapid(mainLines, undefined, undefined, opSafeZ, 'G90');
+        } else {
+          mainLines.push(`G43 H${toolCmd.hOffset} Z${fmt(opSafeZ)}`);
+          pos.z = opSafeZ;
+          updateBounds(pos.x, pos.y, pos.z);
+        }
       } else {
         emitRapid(mainLines, undefined, undefined, opSafeZ, 'G90');
       }
 
-      if (wcsIdx === 0 && coolantCmd) {
-        mainLines.push(coolantCmd.mode === 'flood' ? 'M08' : coolantCmd.mode === 'mist' ? 'M07' : 'M09');
+      if (wcsIdx === 0 && coolantCmd && machine.supportsCoolant !== false) {
+        if (isGrbl && coolantCmd.mode === 'mist') {
+          pushWarning('GRBL 1.1 disables M07 mist coolant by default (throws Error 20 unless ENABLE_M7 is compiled); skipped.');
+        } else {
+          mainLines.push(coolantCmd.mode === 'flood' ? 'M08' : coolantCmd.mode === 'mist' ? 'M07' : 'M09');
+        }
       }
 
       if (useSub) {
@@ -499,9 +586,23 @@ export function postProcessJob(ops: ToolpathOperation[], options: PostOptions): 
     });
   }
 
+  // --- WORK AREA ENVELOPE CHECK ---
+  if (machine.workAreaMm && Number.isFinite(bounds.minX) && Number.isFinite(bounds.maxX)) {
+    const toMm = units === 'inch' ? 25.4 : 1;
+    const spanX = (bounds.maxX - bounds.minX) * toMm;
+    const spanY = (bounds.maxY - bounds.minY) * toMm;
+    const spanZ = (bounds.maxZ - bounds.minZ) * toMm;
+    const { x: maxX, y: maxY, z: maxZ } = machine.workAreaMm;
+    if (spanX > maxX || spanY > maxY || spanZ > maxZ) {
+      pushWarning(
+        `TRAVEL LIMIT WARNING: Toolpath span (${spanX.toFixed(1)}×${spanY.toFixed(1)}×${spanZ.toFixed(1)} mm) exceeds ${machine.name} work area (${maxX}×${maxY}×${maxZ} mm).`
+      );
+    }
+  }
+
   // --- PROGRAM FOOTER ---
   mainLines.push('');
-  mainLines.push('M09');
+  if (machine.supportsCoolant !== false) mainLines.push('M09');
   mainLines.push('M05');
   mainLines.push(...machine.endRetractLine.split('\n'));
   mainLines.push('M30');

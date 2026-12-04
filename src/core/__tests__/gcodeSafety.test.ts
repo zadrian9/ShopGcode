@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MACHINES, type PostOptions } from '../ir';
+import { CUBIKO_PRESETS, getCubikoCncOpValues } from '../cubikoPresets';
 import { postProcess, postProcessJob } from '../postProcessor';
 import { parseGcodeToSim } from '../gcodeParser';
 import { generateFacing } from '../generators/facing';
@@ -372,5 +373,260 @@ describe('CNC G-Code Safety & Post-Processor Invariants', () => {
     );
     expect(out.result.warnings.some((w) => w.includes('TOOL REACH WARNING'))).toBe(true);
     expect(out.result.warnings.some((w) => w.includes('MIN BORE WARNING'))).toBe(true);
+  });
+
+  it('18. GRBL 1.1 inlines subprograms, skips M01/M07 mist, and emits M00 on multi-tool jobs', () => {
+    const op1 = generateFacing({
+      toolNumber: 1, toolDiameter: 3.175, startX: 0, startY: 0, lengthX: 40, widthY: 20,
+      zTop: 0, zBottom: -0.5, stepDown: 0.5, stepOverPercent: 50, overtravel: 1,
+      mode: 'zigzag', safeZ: 5, rPlane: 1, rpm: 6000, feedXY: 800, feedPlunge: 280, coolant: 'mist',
+    });
+    const op2 = generateCircularPocket({
+      toolNumber: 2, toolDiameter: 3.175, centerX: 20, centerY: 10, pocketDiameter: 12,
+      zTop: 0, zBottom: -1, stepDown: 0.5, stepOverPercent: 45, finishAllowance: 0.1,
+      safeZ: 5, rPlane: 1, rpm: 6000, feedXY: 600, feedPlunge: 200, climb: true, coolant: 'off',
+    });
+
+    const out = postProcessJob(
+      [op1, op2],
+      makeOpts({
+        machine: DEFAULT_MACHINES.grbl,
+        units: 'mm',
+        subprogramMode: 'm98',
+        optionalStopBeforeTool: true,
+      })
+    );
+    const execCode = getExecutableCode(out.gcode);
+
+    expect(execCode).not.toMatch(/\bM9[89]\b/);
+    expect(execCode).not.toMatch(/\bM0?1\b/);
+    expect(execCode).not.toMatch(/\bM0?7\b/);
+    expect(execCode).not.toMatch(/\bM0?6\b/);
+    expect(execCode).toContain('M00');
+    expect(out.warnings.some((w) => w.includes('subprograms'))).toBe(true);
+    expect(out.warnings.some((w) => w.includes('M07 mist'))).toBe(true);
+    expect(out.warnings.some((w) => w.includes('M00 pause'))).toBe(true);
+  });
+
+  it('19. Genmitsu Cubiko clamps RPM/feed, omits coolant, skips S0 for Pen, and checks 145x110x40mm travel', () => {
+    const penOp = generateEngraving({
+      mode: 'linear', text: 'HI', bottomText: '', toolNumber: 1, toolDiameter: 0.5,
+      charHeight: 10, widthScalePct: 100, charSpacingPct: 25, lineSpacingPct: 50,
+      originX: 0, originY: 0, linearAlign: 'center', rotationDeg: 0, mirrorX: false, mirrorY: false,
+      centerX: 0, centerY: 0, arcRadius: 20, arcPlacement: 'top', topAngleDeg: 90,
+      bottomAngleDeg: 270, arcRadialAlign: 'center', zTop: 0, zDepth: -0.1, stepDown: 0.1,
+      rPlane: 2, safeZ: 5, rpm: 0, feedXY: 2000, feedPlunge: 700, coolant: 'flood',
+    });
+    const penOut = postProcess(penOp, makeOpts({ machine: DEFAULT_MACHINES.cubiko, units: 'mm' }));
+    const penExec = getExecutableCode(penOut.gcode);
+    expect(penExec).not.toMatch(/\bS0\b/);
+    expect(penExec).not.toMatch(/\bM0?[789]\b/);
+
+    const oversizeOp = generateFacing({
+      toolNumber: 1, toolDiameter: 3.175, startX: 0, startY: 0, lengthX: 160, widthY: 120,
+      zTop: 0, zBottom: -0.5, stepDown: 0.5, stepOverPercent: 50, overtravel: 1,
+      mode: 'zigzag', safeZ: 5, rPlane: 1, rpm: 15000, feedXY: 3500, feedPlunge: 500, coolant: 'flood',
+    });
+    const overOut = postProcess(oversizeOp, makeOpts({ machine: DEFAULT_MACHINES.cubiko, units: 'mm' }));
+    expect(overOut.gcode).toContain('S10000 M03');
+    expect(overOut.gcode).toContain('F2000.0');
+    expect(overOut.warnings.some((w) => w.includes('RPM CLAMP'))).toBe(true);
+    expect(overOut.warnings.some((w) => w.includes('FEED CLAMP'))).toBe(true);
+    expect(overOut.warnings.some((w) => w.includes('TRAVEL LIMIT WARNING'))).toBe(true);
+  });
+
+  it('20. Cubiko preset catalog contains 13 CNC & 12 Laser entries and converts units accurately', () => {
+    expect(CUBIKO_PRESETS.cnc).toHaveLength(13);
+    expect(CUBIKO_PRESETS.laser).toHaveLength(12);
+
+    const alu = CUBIKO_PRESETS.cnc.find((p) => p.id === 'cnc-6061-aluminum')!;
+    expect(alu.remarks).toBe('Guideline for light cutting');
+    const mmVals = getCubikoCncOpValues(alu, 'mm');
+    expect(mmVals).toEqual({
+      stepDown: 0.1,
+      feedXY: 100,
+      feedPlunge: 35,
+      rpm: 8000,
+      toolDiameter: 3.175,
+      coolant: 'off',
+    });
+
+    const inVals = getCubikoCncOpValues(alu, 'inch');
+    expect(inVals.stepDown).toBeCloseTo(0.1 / 25.4, 4);
+    expect(inVals.toolDiameter).toBeCloseTo(0.125, 4);
+    expect(inVals.rpm).toBe(8000);
+  });
+
+  it('21. Fanuc expanded G82 formats G04 P as integer ms and warns on M97 / LinuxCNC subprograms', () => {
+    const spotOp = generateBoltCircle({
+      toolNumber: 4, toolDiameter: 0.25, centerX: 0, centerY: 0, boltCircleDiameter: 2,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G82', zTop: 0, zBottom: -0.1, rPlane: 0.1,
+      safeZ: 1, peckQ: 0, dwellP: 0.5, rpm: 2400, feed: 10, coolant: 'flood',
+    });
+
+    const expOut = postProcess(
+      spotOp,
+      makeOpts({ machine: DEFAULT_MACHINES.fanuc, expandCannedCycles: true })
+    );
+    expect(expOut.gcode).toContain('G04 P500');
+    expect(expOut.gcode).not.toContain('G04 P0.5');
+
+    const m97Out = postProcess(spotOp, makeOpts({ machine: DEFAULT_MACHINES.fanuc, subprogramMode: 'm97' }));
+    expect(m97Out.warnings.some((w) => w.includes('M97 is a Haas local subprogram'))).toBe(true);
+
+    const lnxSubOut = postProcess(spotOp, makeOpts({ machine: DEFAULT_MACHINES.fanuc, subprogramMode: 'linuxcnc' }));
+    expect(lnxSubOut.warnings.some((w) => w.includes('O-word subprograms'))).toBe(true);
+  });
+
+  it('22. LinuxCNC / PathPilot scales G64 tolerance for metric, warns on G84 (G33.1) and M97', () => {
+    const tapOp = generateBoltCircle({
+      toolNumber: 6, toolDiameter: 8, centerX: 0, centerY: 0, boltCircleDiameter: 40,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G84', zTop: 0, zBottom: -12, rPlane: 2,
+      safeZ: 20, peckQ: 0, dwellP: 0, rpm: 500, feed: 625, coolant: 'flood',
+    });
+
+    const mmOut = postProcess(
+      tapOp,
+      makeOpts({ machine: DEFAULT_MACHINES.linuxcnc, units: 'mm', subprogramMode: 'm97' })
+    );
+    expect(mmOut.gcode).toContain('G64 P0.025 G21');
+    expect(mmOut.warnings.some((w) => w.includes('G33.1'))).toBe(true);
+    expect(mmOut.warnings.some((w) => w.includes('Haas M97'))).toBe(true);
+
+    const inOut = postProcess(tapOp, makeOpts({ machine: DEFAULT_MACHINES.linuxcnc, units: 'inch' }));
+    expect(inOut.gcode).toContain('G64 P0.001 G20');
+  });
+
+  it('23. Generic machines leave workAreaMm undefined, carry standard RPM/Feed limits, and Haas warns on LinuxCNC sub', () => {
+    for (const key of ['fanuc', 'haas', 'haas-classic', 'linuxcnc', 'grbl'] as const) {
+      expect(DEFAULT_MACHINES[key].workAreaMm).toBeUndefined();
+    }
+    expect(DEFAULT_MACHINES.fanuc.maxRpm).toBe(10000);
+    expect(DEFAULT_MACHINES.fanuc.maxFeed).toBe(400);
+    expect(DEFAULT_MACHINES.haas.maxRpm).toBe(8100);
+    expect(DEFAULT_MACHINES.haas.maxFeed).toBe(650);
+    expect(DEFAULT_MACHINES['haas-classic'].maxRpm).toBe(7500);
+    expect(DEFAULT_MACHINES['haas-classic'].maxFeed).toBe(500);
+    expect(DEFAULT_MACHINES.linuxcnc.maxRpm).toBe(10000);
+    expect(DEFAULT_MACHINES.linuxcnc.maxFeed).toBe(200);
+
+    const op = generateFacing({
+      toolNumber: 1, toolDiameter: 2, startX: 0, startY: 0, lengthX: 4, widthY: 2,
+      zTop: 0.05, zBottom: 0, stepDown: 0.05, stepOverPercent: 70, overtravel: 0.1,
+      mode: 'zigzag', safeZ: 1, rPlane: 0.1, rpm: 1800, feedXY: 25, feedPlunge: 10, coolant: 'flood',
+    });
+    const haasOut = postProcess(op, makeOpts({ machine: DEFAULT_MACHINES.haas, subprogramMode: 'linuxcnc' }));
+    const classicOut = postProcess(op, makeOpts({ machine: DEFAULT_MACHINES['haas-classic'], subprogramMode: 'linuxcnc' }));
+    expect(haasOut.warnings.some((w) => w.includes('O-word subprograms'))).toBe(true);
+    expect(classicOut.warnings.some((w) => w.includes('O-word subprograms'))).toBe(true);
+  });
+
+  it('24. Siemens SINUMERIK 840D uses .mpf, G71/G70, D1 offset (no G43), SUPA retract, G04 F, and warns on G84', () => {
+    expect(DEFAULT_MACHINES.siemens.fileExtension).toBe('.mpf');
+    expect(DEFAULT_MACHINES.siemens.workAreaMm).toBeUndefined();
+    expect(DEFAULT_MACHINES.siemens.maxRpm).toBe(12000);
+    expect(DEFAULT_MACHINES.siemens.maxFeed).toBe(10000);
+
+    const spotOp = generateBoltCircle({
+      toolNumber: 4, toolDiameter: 6, centerX: 50, centerY: 50, boltCircleDiameter: 40,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G82', zTop: 0, zBottom: -2, rPlane: 2,
+      safeZ: 20, peckQ: 0, dwellP: 0.5, rpm: 3000, feed: 250, coolant: 'flood',
+    });
+    const spotOut = postProcess(spotOp, makeOpts({ machine: DEFAULT_MACHINES.siemens, units: 'mm' }));
+    expect(spotOut.gcode).toContain('G17 G40 G90 G94 G71');
+    expect(spotOut.gcode).toContain('\nD1\n');
+    expect(spotOut.gcode).not.toContain('G43');
+    expect(spotOut.gcode).toContain('G04 F0.5');
+    expect(spotOut.gcode).toContain('SUPA G00 Z0 D0');
+
+    const sim = parseGcodeToSim(spotOut.gcode, false);
+    expect(sim.bounds.minZ).toBe(-2);
+    expect(sim.bounds.maxZ).toBe(20);
+
+    const tapOp = generateBoltCircle({
+      toolNumber: 6, toolDiameter: 8, centerX: 0, centerY: 0, boltCircleDiameter: 40,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G84', zTop: 0, zBottom: -12, rPlane: 2,
+      safeZ: 20, peckQ: 0, dwellP: 0, rpm: 500, feed: 625, coolant: 'flood',
+    });
+    const tapOut = postProcess(tapOp, makeOpts({ machine: DEFAULT_MACHINES.siemens, units: 'mm' }));
+    expect(tapOut.warnings.some((w) => w.includes('CYCLE84'))).toBe(true);
+  });
+
+  it('25. Heidenhain TNC7 ISO uses .i, %O#### G71 header, M91 retract, no G43, G04 F, and warns on G84', () => {
+    expect(DEFAULT_MACHINES.heidenhain.fileExtension).toBe('.i');
+    expect(DEFAULT_MACHINES.heidenhain.workAreaMm).toBeUndefined();
+    expect(DEFAULT_MACHINES.heidenhain.maxRpm).toBe(18000);
+    expect(DEFAULT_MACHINES.heidenhain.maxFeed).toBe(10000);
+
+    const spotOp = generateBoltCircle({
+      toolNumber: 4, toolDiameter: 6, centerX: 50, centerY: 50, boltCircleDiameter: 40,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G82', zTop: 0, zBottom: -2, rPlane: 2,
+      safeZ: 20, peckQ: 0, dwellP: 0.5, rpm: 3000, feed: 250, coolant: 'flood',
+    });
+    const spotOut = postProcess(spotOp, makeOpts({ machine: DEFAULT_MACHINES.heidenhain, units: 'mm', programNumber: 1000 }));
+    expect(spotOut.gcode.startsWith('%O1000 G71')).toBe(true);
+    expect(spotOut.gcode).toContain('G17 G40 G90 G94 G71');
+    expect(spotOut.gcode).not.toContain('G43');
+    expect(spotOut.gcode).toContain('G04 F0.5');
+    expect(spotOut.gcode).toContain('G00 Z0 M91');
+
+    const sim = parseGcodeToSim(spotOut.gcode, false);
+    expect(sim.bounds.minZ).toBe(-2);
+    expect(sim.bounds.maxZ).toBe(20);
+
+    const tapOp = generateBoltCircle({
+      toolNumber: 6, toolDiameter: 8, centerX: 0, centerY: 0, boltCircleDiameter: 40,
+      holeCount: 2, startAngleDeg: 0, cycle: 'G84', zTop: 0, zBottom: -12, rPlane: 2,
+      safeZ: 20, peckQ: 0, dwellP: 0, rpm: 500, feed: 625, coolant: 'flood',
+    });
+    const tapOut = postProcess(tapOp, makeOpts({ machine: DEFAULT_MACHINES.heidenhain, units: 'mm' }));
+    expect(tapOut.warnings.some((w) => w.includes('CYCL DEF 207'))).toBe(true);
+  });
+
+  it('26. Arc & helical I/J output matches controller dialect (Heidenhain abs IJ, Siemens full-circle XY, Cubiko helical)', () => {
+    const pocketOp = generateCircularPocket({
+      toolNumber: 1, toolDiameter: 3.175, centerX: 50, centerY: 50, pocketDiameter: 20,
+      zTop: 0, zBottom: -1, stepDown: 1, stepOverPercent: 50, finishAllowance: 0,
+      safeZ: 5, rPlane: 1, rpm: 8000, feedXY: 600, feedPlunge: 200, climb: true, coolant: 'off',
+    });
+
+    // Heidenhain G90: absolute I50.0 J50.0 center and explicit X/Y on full 360° circle
+    const heidAbs = postProcess(pocketOp, makeOpts({ machine: DEFAULT_MACHINES.heidenhain, units: 'mm', coordMode: 'G90' }));
+    expect(heidAbs.gcode).toContain('I50.0 J50.0');
+    const heidArcLines = getExecutableCode(heidAbs.gcode).split('\n').filter((l) => l.startsWith('G03'));
+    expect(heidArcLines.length).toBeGreaterThan(0);
+    expect(heidArcLines.every((l) => /\bX/.test(l) && /\bY/.test(l))).toBe(true);
+    const heidSim = parseGcodeToSim(heidAbs.gcode, false);
+    const heidArcs = heidSim.segments.filter((s) => s.kind === 'arc');
+    expect(heidArcs.length).toBeGreaterThan(0);
+    expect(heidArcs.every((s) => Math.abs((s.cx ?? 0) - 50) < 0.01 && Math.abs((s.cy ?? 0) - 50) < 0.01)).toBe(true);
+    expect(Math.max(...heidArcs.map((s) => s.r ?? 0))).toBeCloseTo(8.4125, 2);
+    expect(heidSim.bounds.maxX).toBeCloseTo(58.4125, 2);
+
+    // Heidenhain G91: incremental I/J offsets
+    const heidInc = postProcess(pocketOp, makeOpts({ machine: DEFAULT_MACHINES.heidenhain, units: 'mm', coordMode: 'G91' }));
+    expect(heidInc.gcode).not.toContain('I50.0 J50.0');
+
+    // Siemens 840D G90: incremental I/J and explicit X/Y on full 360° circle
+    const siemAbs = postProcess(pocketOp, makeOpts({ machine: DEFAULT_MACHINES.siemens, units: 'mm', coordMode: 'G90' }));
+    const siemArcLines = getExecutableCode(siemAbs.gcode).split('\n').filter((l) => l.startsWith('G03'));
+    expect(siemArcLines.length).toBeGreaterThan(0);
+    expect(siemArcLines.every((l) => /\bX/.test(l) && /\bY/.test(l))).toBe(true);
+    const siemSim = parseGcodeToSim(siemAbs.gcode, false);
+    const siemArcs = siemSim.segments.filter((s) => s.kind === 'arc');
+    expect(siemArcs.every((s) => Math.abs((s.cx ?? 0) - 50) < 0.01 && Math.abs((s.cy ?? 0) - 50) < 0.01)).toBe(true);
+    expect(Math.max(...siemArcs.map((s) => s.r ?? 0))).toBeCloseTo(8.4125, 2);
+    expect(siemSim.bounds.maxX).toBeCloseTo(58.4125, 2);
+
+    // Cubiko / GRBL: helical G03 with Z, incremental I/J, no R-format arcs
+    const cubikoOut = postProcess(pocketOp, makeOpts({ machine: DEFAULT_MACHINES.cubiko, units: 'mm', coordMode: 'G90' }));
+    const cubikoExec = getExecutableCode(cubikoOut.gcode);
+    expect(cubikoExec).toMatch(/G03[^\n]*Z-1\.0[^\n]*I/);
+    expect(cubikoExec).not.toMatch(/G0[23][^\n]*\bR/);
+    const cubikoSim = parseGcodeToSim(cubikoOut.gcode, false);
+    const cubikoArcs = cubikoSim.segments.filter((s) => s.kind === 'arc');
+    expect(cubikoArcs.every((s) => Math.abs((s.cx ?? 0) - 50) < 0.01 && Math.abs((s.cy ?? 0) - 50) < 0.01)).toBe(true);
+    expect(Math.max(...cubikoArcs.map((s) => s.r ?? 0))).toBeCloseTo(8.4125, 2);
+    expect(cubikoSim.bounds.maxX).toBeCloseTo(58.4125, 2);
   });
 });

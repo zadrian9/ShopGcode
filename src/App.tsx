@@ -50,6 +50,8 @@ import { SettingsModal } from './components/SettingsModal';
 import { MachineManagerModal } from './components/MachineManagerModal';
 import { SetupSheetModal } from './components/SetupSheetModal';
 import { FirstRunStorageModal } from './components/FirstRunStorageModal';
+import { CubikoPresetsPanel } from './components/CubikoPresetsPanel';
+import { getCubikoCncOpValues, type CubikoCncPreset } from './core/cubikoPresets';
 import {
   dbApi,
   DEFAULT_SETUP_META,
@@ -476,6 +478,14 @@ export default function App() {
     [machines, selectedMachineId]
   );
 
+  const handleSelectMachine = (id: string) => {
+    setSelectedMachineId(id);
+    const nextMachine = machines.find((m) => m.id === id);
+    if (nextMachine && nextMachine.defaultUnits !== units) {
+      handleChangeUnits(nextMachine.defaultUnits, true);
+    }
+  };
+
   const parsedMaxZPlane = useMemo(() => {
     if (maxZPlane.trim() === '') return undefined;
     const n = Number(maxZPlane);
@@ -697,6 +707,20 @@ export default function App() {
     else if (activeTab === 'cad25d') setCam25d((p) => ({ ...p, toolNumber: t.toolNumber, toolDiameter: t.diameter, rpm: t.defaultRpm, feedXY: t.defaultFeedXY || p.feedXY, feedPlunge: t.defaultFeedPlunge, drillCycle: t.category === 'tap' ? 'G84' : p.drillCycle }));
   };
 
+  const applyCubikoCncPreset = (preset: CubikoCncPreset) => {
+    const v = getCubikoCncOpValues(preset, units);
+    if (activeTab === 'facing') setFacing((p) => ({ ...p, ...v }));
+    else if (activeTab === 'boltCircle') setBoltCircle((p) => ({ ...p, toolDiameter: v.toolDiameter, peckQ: v.stepDown, rpm: v.rpm, feed: v.feedPlunge, coolant: v.coolant }));
+    else if (activeTab === 'holePattern') setHolePattern((p) => ({ ...p, toolDiameter: v.toolDiameter, peckQ: v.stepDown, rpm: v.rpm, feed: v.feedPlunge, coolant: v.coolant }));
+    else if (activeTab === 'circPocket') setCircPocket((p) => ({ ...p, ...v }));
+    else if (activeTab === 'rectPocket') setRectPocket((p) => ({ ...p, ...v }));
+    else if (activeTab === 'bossChamfer') setBossChamfer((p) => ({ ...p, ...v }));
+    else if (activeTab === 'slotHex') setSlotHex((p) => ({ ...p, ...v }));
+    else if (activeTab === 'threadMill') setThreadMill((p) => ({ ...p, cutterDiameter: v.toolDiameter, rpm: v.rpm, feedPerimeter: v.feedXY, coolant: v.coolant }));
+    else if (activeTab === 'engrave') setEngrave((p) => ({ ...p, ...v }));
+    else if (activeTab === 'cad25d') setCam25d((p) => ({ ...p, ...v, peckQ: v.stepDown }));
+  };
+
   const visibleTools = useMemo(() => {
     if (showAllTools) return tools;
     return tools.filter((t) =>
@@ -869,7 +893,7 @@ export default function App() {
         try {
           const handle = await win.showSaveFilePicker({
             suggestedName: fileName,
-            types: [{ description: 'CNC G-Code Program', accept: { 'text/plain': ['.nc', '.tap', '.ngc', '.txt'] } }],
+            types: [{ description: 'CNC G-Code Program', accept: { 'text/plain': ['.nc', '.tap', '.ngc', '.mpf', '.i', '.txt'] } }],
           });
           const writable = await handle.createWritable();
           await writable.write(result.gcode);
@@ -1029,6 +1053,15 @@ export default function App() {
       </label>
 
       {activeTab !== 'utils' && <ParamDiagram opKey={diagramKey} />}
+
+      {machineMode === 'mill' && selectedMachine.id === 'cubiko-default' && activeTab !== 'utils' && (
+        <CubikoPresetsPanel
+          units={units}
+          isCubikoSelected
+          onApplyCncPreset={applyCubikoCncPreset}
+          onSelectCubikoMachine={() => handleSelectMachine('cubiko-default')}
+        />
+      )}
 
       {activeTab === 'facing' && (
         <div className="grid grid-cols-2 gap-2.5">
@@ -1507,6 +1540,14 @@ export default function App() {
           </div>
         ))}
       </div>
+      {machineMode === 'mill' && (
+        <CubikoPresetsPanel
+          units={units}
+          isCubikoSelected={selectedMachine.id === 'cubiko-default'}
+          onApplyCncPreset={applyCubikoCncPreset}
+          onSelectCubikoMachine={() => handleSelectMachine('cubiko-default')}
+        />
+      )}
     </div>
   );
 
@@ -1529,6 +1570,14 @@ export default function App() {
           </div>
         ))}
       </div>
+      {machineMode === 'mill' && (
+        <CubikoPresetsPanel
+          units={units}
+          isCubikoSelected={selectedMachine.id === 'cubiko-default'}
+          onApplyCncPreset={applyCubikoCncPreset}
+          onSelectCubikoMachine={() => handleSelectMachine('cubiko-default')}
+        />
+      )}
     </div>
   );
 
@@ -1883,7 +1932,7 @@ export default function App() {
         <SettingsModal
           machines={machines}
           selectedMachineId={selectedMachineId}
-          onSelectMachine={setSelectedMachineId}
+          onSelectMachine={handleSelectMachine}
           onOpenMachineManager={() => { setSettingsOpen(false); setMachineMgrOpen(true); }}
           units={units}
           onChangeUnits={handleChangeUnits}
@@ -1912,7 +1961,7 @@ export default function App() {
         <MachineManagerModal
           machines={machines}
           selectedMachineId={selectedMachineId}
-          onSelectMachine={setSelectedMachineId}
+          onSelectMachine={handleSelectMachine}
           onSaveMachine={async (m) => { await dbApi.saveMachine(m); await reloadDb(true); }}
           onDeleteMachine={async (id) => { await dbApi.deleteMachine(id); await reloadDb(true); }}
           onClose={() => setMachineMgrOpen(false)}
@@ -1946,7 +1995,7 @@ export default function App() {
         />
       )}
 
-      {dncOpen && result && <DncPanel gcode={result.gcode} onClose={() => setDncOpen(false)} />}
+      {dncOpen && result && <DncPanel gcode={result.gcode} machine={selectedMachine} onClose={() => setDncOpen(false)} />}
 
       {pendingAction && (
         <DisclaimerModal

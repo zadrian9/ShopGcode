@@ -127,6 +127,8 @@ export const MachineManagerModal: React.FC<MachineManagerModalProps> = ({
                   <option value="haas-classic">Haas Classic (Pre-NGC)</option>
                   <option value="linuxcnc">LinuxCNC / PathPilot</option>
                   <option value="grbl">GRBL / Hobby</option>
+                  <option value="siemens">Siemens SINUMERIK (840D / ONE)</option>
+                  <option value="heidenhain">Heidenhain (TNC7 / iTNC ISO)</option>
                 </select>
               </label>
 
@@ -271,6 +273,22 @@ export const MachineManagerModal: React.FC<MachineManagerModalProps> = ({
               <label className="flex items-center gap-1.5">
                 <input type="checkbox" checked={form.rigidTapRequiresM29} onChange={(e) => setForm({ ...form, rigidTapRequiresM29: e.target.checked })} />
                 M29 Before G84
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={form.supportsSubprograms !== false}
+                  onChange={(e) => setForm({ ...form, supportsSubprograms: e.target.checked })}
+                />
+                Supports Subprograms
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={form.supportsCoolant !== false}
+                  onChange={(e) => setForm({ ...form, supportsCoolant: e.target.checked })}
+                />
+                Supports Coolant (M07/M08)
               </label>
             </div>
 
