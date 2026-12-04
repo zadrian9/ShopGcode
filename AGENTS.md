@@ -1,5 +1,17 @@
 # ShopGCode Project Guidelines
 
+## Scope & Architecture
+- **Overview:** Offline-first React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + `vite-plugin-pwa` v2 conversational CNC Mill & Lathe G-code generator and simulator PWA, deployed to `https://zadrian9.github.io/ShopGcode/`.
+- **Key Entry Points & Directories:**
+  - `src/App.tsx`: App state, inline Mill operation panels, global post-processor & safety options, unit conversion (`handleChangeUnits`), and desktop/mobile workspace layouts.
+  - `src/components/`: Dedicated operation panels (`*Panel.tsx`), interactive canvas `Backplotter.tsx`, `SyncedGcodeViewer.tsx`, `DncPanel.tsx` (Web Serial), `SetupSheetModal.tsx`, `ToolManagerModal.tsx`, `MachineManagerModal.tsx`, and `ModalDialog.tsx`.
+  - `src/core/`: IR & machine profiles (`ir.ts`), Mill post-processor (`postProcessor.ts`), simulator parser (`gcodeParser.ts`), Mill generators (`generators/`), 2.5D DXF/SVG CAM (`cad/`), Lathe engine (`lathe/latheEngine.ts`), and unit/safety tests (`__tests__/gcodeSafety.test.ts`).
+  - `src/storage/`: IndexedDB persistence (`db.ts`) and File System Access API local-folder JSON sync with `.bak` recovery (`localFolderSync.ts`).
+
+## Current Status & Priorities
+- **Implemented:** 10 Mill conversational & 2.5D DXF/SVG modes, 6 Lathe turning & CAD modes, Multi-Op Job & Turret stacks, Multi-Vise WCS (`G54`–`G59`), interactive backplotter, Web Serial DNC, printable Setup Sheet, Tool/Machine managers, Max Z ceiling auto-clamping, `G98`/`G99` drill retract, machine RPM/feed clamps, tool LOC/reach/min-bore checks, lathe chuck keep-out & safe turret index, full generator-to-UI parameter parity, and automated GitHub Pages deployment (`.github/workflows/deploy.yml`).
+- **Next / Optional Enhancements:** Machine X/Y/Z travel envelope soft limits, fixture/clamp keep-out Z warnings, high-feed `G01` safe Z approach mode, and configurable inter-tool retract (`G53` / `G28` / `G30`).
+
 ## Generator-to-UI Parameter Parity
 - Every machining parameter defined in `*Params` interfaces (`src/core/generators/*.ts`, `src/core/cad/cam25d.ts`, `src/core/lathe/latheEngine.ts`) that affects generated G-code must have a corresponding UI input in `src/App.tsx` or its dedicated panel component (`src/components/*Panel.tsx`).
 - When adding, renaming, or removing any parameter in a generator or lathe engine, update the corresponding panel UI, `App.tsx` unit-conversion (`handleChangeUnits`), and saved-job snapshot handling in the same change.
