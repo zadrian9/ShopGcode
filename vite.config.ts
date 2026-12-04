@@ -17,6 +17,7 @@ export default defineConfig({
       },
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
+        id: base,
         name: 'ShopGCode Conversational CNC',
         short_name: 'ShopGCode',
         description: 'Offline conversational CNC Mill & Lathe G-code generator and simulator',
@@ -31,6 +32,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cacheId: 'shopgcode',
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm}'],
       },
     }),
